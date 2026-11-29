@@ -1009,6 +1009,17 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       eq(p.errors, [], 'помилки на сторінці');
       await p.close();
     });
+    await test('«Динаміка по місяцях»: малі графіки — по одному на тип, спільна шкала, місяці лише під нижнім', async () => {
+      const slide = brandParts.slides.find(s => s.includes('Динаміка по місяцях'));
+      assert(slide, 'немає слайда «Динаміка по місяцях»');
+      const typeCharts = brandParts.charts.filter(c => /<c:v>(Ефіри|Події|Статті)<\/c:v>/.test(c) && c.includes('<c:barDir val="col"/>') && !c.includes('Згадок'));
+      eq(typeCharts.length, 3, 'графіків на слайді (ефіри, події, статті)');
+      typeCharts.forEach(c => eq((c.match(/<c:ser>/g) || []).length, 1, 'рядів в одному малому графіку'));
+      const maxes = typeCharts.map(c => (c.match(/<c:max val="([\d.]+)"/) || [])[1]);
+      assert(maxes[0] && maxes.every(m => m === maxes[0]), 'шкала не спільна: ' + maxes);
+      eq(typeCharts.filter(c => !/<c:delete val="1"\/>/.test((c.match(/<c:catAx>[\s\S]*?<\/c:catAx>/) || [''])[0])).length, 1, 'підписи місяців мають бути лише під одним графіком');
+      assert(slide.includes('Разом: 15'), 'немає «Разом: 15» біля ефірів');
+    });
     await test('продовження таблиці «Інфоприводи» — повний слайд із заголовком «(продовження)»', async () => {
       const tableSlides = brandParts.slides.filter(s => s.includes('<a:tbl>'));
       assert(tableSlides.length >= 2, 'таблиця з 15 рядків мала б іти на 2 слайди, а слайдів: ' + tableSlides.length);

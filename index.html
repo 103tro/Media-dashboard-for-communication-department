@@ -3058,17 +3058,38 @@ async function generateReport(type, key){
     const mLabels = monthsInPeriod.map(k=>{ const [y,m]=k.split('-'); return `${MONTHS_UA_SHORT[+m-1]} ${y.slice(2)}`; });
     const typeByMonthSeries = visibleTypeSeries(monthsInPeriod, (k, typeKey)=>doneInPeriod.filter(x=>x.date.slice(0,7)===k && x.type===typeKey).length)
       .map(s=>({name:s.type.plural, labels:mLabels, values:s.data}));
-    slide.addChart(pptx.ChartType.bar, typeByMonthSeries, {
-      x:0.7, y:1.6, w:11.9, h:5.25,
-      barDir:'col', barGrouping:'clustered',
-      showTitle:false, showLegend:true, legendPos:'t', legendFontFace:F, legendColor:C.text,
-      showValue:true, dataLabelPosition:'outEnd', dataLabelColor:C.text, dataLabelFontSize:10, dataLabelFontFace:F,
-      chartColors:reportSeriesColors(typeByMonthSeries.length, C),
-      catAxisLabelColor:C.text, catAxisLabelFontFace:F,
-      valAxisLabelColor:C.text, valAxisLabelFontFace:F,
-      valGridLine:{color:C.tan, size:1}, catGridLine:{style:'none'},
-      valAxisMinVal:0,
-    });
+    // кілька рядів по місяцях — малі графіки один під одним (за стилем бригади), а не один строкатий:
+    // ліворуч назва й «Разом», один колір, спільна шкала (щоб типи можна було порівнювати),
+    // місяці підписані лише під нижнім графіком; до 5 рядів на слайд, далі — продовження
+    const sharedMax = Math.max(1, ...typeByMonthSeries.flatMap(s=>s.values)) * 1.3;
+    const PER_SLIDE = 5, top = 1.6, bottom = 6.9, axisH = 0.35;
+    for(let start=0; start<typeByMonthSeries.length; start+=PER_SLIDE){
+      if(start>0){
+        slide = pptx.addSlide();
+        slide.background = {color:C.cream};
+        addSlideTitle(slide, 'Динаміка по місяцях (продовження)', `Медіа-активність · ${periodCaps}`);
+      }
+      const chunk = typeByMonthSeries.slice(start, start+PER_SLIDE);
+      const rowH = (bottom - top - axisH) / chunk.length;
+      chunk.forEach((series, i)=>{
+        const y = top + i*rowH, isLast = i===chunk.length-1;
+        const total = series.values.reduce((a,v)=>a+v, 0);
+        slide.addText([
+          {text:series.name, options:{fontSize:14, bold:true, color:C.text, breakLine:true}},
+          {text:`Разом: ${total.toLocaleString('uk-UA')}`, options:{fontSize:12, bold:true, color:C.gold}},
+        ], {x:0.75, y, w:2.3, h:rowH-0.05, valign:'middle', fontFace:F, margin:0});
+        slide.addChart(pptx.ChartType.bar, [series], {
+          x:3.1, y, w:9.5, h:rowH - 0.05 + (isLast ? axisH : 0),
+          barDir:'col', barGapWidthPct:60,
+          showTitle:false, showLegend:false,
+          showValue:true, dataLabelPosition:'outEnd', dataLabelColor:C.text, dataLabelFontSize:11, dataLabelFontFace:F,
+          chartColors:[C.gold],
+          catAxisHidden:!isLast, catAxisLabelColor:C.muted, catAxisLabelFontFace:F, catAxisLabelFontSize:11, catAxisLineColor:C.border,
+          valAxisHidden:true, valGridLine:{style:'none'}, catGridLine:{style:'none'},
+          valAxisMinVal:0, valAxisMaxVal:sharedMax,
+        });
+      });
+    }
   }
 
   /* ---------- Slide 4: where materials appeared ---------- */
