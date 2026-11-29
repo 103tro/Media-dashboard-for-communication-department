@@ -968,6 +968,86 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       await p.close();
     });
     await ctx.close();
+
+    // =====================================================================
+    group('15. Звіт PowerPoint: фірмовий стиль, порожні місяці, продовження таблиць');
+    ctx = await newContext(browser);
+    // повний минулий рік, щоб результат не залежав від сьогоднішньої дати
+    const brandDb = (settings) => {
+      const b = [];
+      for(let i=1;i<=15;i++){
+        b.push({id:'ev'+i, date:'2025-03-'+String(i).padStart(2,'0'), status:'done', type:'подія', topic:'Подія '+i, channel:'', guest:''});
+        b.push({id:'m'+i, date:'2025-03-'+String(i).padStart(2,'0'), status:'done', type:'ефір', channel:'Канал '+(i%4), topic:'Т'+i, guest:'Гість', eventId:'ev'+i});
+      }
+      b.push({id:'x1', date:'2025-10-02', status:'done', type:'стаття', channel:'Канал 9', topic:'Т', guest:''});
+      return JSON.stringify({lastBackupAt:new Date().toISOString(), contacts:[{id:'c1', name:'Ж', region:'Київ'}], broadcasts:b,
+        enemyMentions:[{id:'e1', date:'2025-02-03', channel:'В1'}, {id:'e2', date:'2025-10-09', channel:'В2'}], settings});
+    };
+    const reportParts = async (p) => {
+      const dls = []; p.on('download', d => dls.push(d));
+      await p.evaluate(() => generateReport('year', '2025'));
+      for(let i=0; i<300 && !dls.some(d => /\.pptx$/.test(d.suggestedFilename())); i++) await p.waitForTimeout(100);
+      const dl = dls.find(d => /\.pptx$/.test(d.suggestedFilename()));
+      assert(dl, 'звіт не завантажився');
+      const file = path.join(require('os').tmpdir(), 'brand-report-' + Date.now() + '.pptx');
+      await dl.saveAs(file);
+      const out = require('child_process').execFileSync('python3', ['-I', '-c',
+        'import sys,zipfile,json,re\nz=zipfile.ZipFile(sys.argv[1])\nn=lambda p:int(re.search(r"(\\d+)\\.xml$",p).group(1))\nget=lambda pre:[z.read(x).decode("utf-8","ignore") for x in sorted([x for x in z.namelist() if re.match(pre+r"\\d+\\.xml$",x)],key=n)]\nsys.stdout.write(json.dumps({"slides":get("ppt/slides/slide"),"charts":get("ppt/charts/chart")}))', file], {maxBuffer: 64*1024*1024}).toString('utf8');
+      fs.unlinkSync(file);
+      return JSON.parse(out);
+    };
+    const ptCount = xml => +(xml.match(/<c:cat>[\s\S]*?<c:ptCount val="(\d+)"/) || [])[1];
+    let brandParts;
+    await test('ворожі згадки й «Динаміка по місяцях»: показано всі 12 місяців, з нулями', async () => {
+      const p = await openPage(ctx, url, brandDb(undefined));
+      brandParts = await reportParts(p);
+      const enemyDyn = brandParts.charts.find(c => c.includes('<c:v>Згадок</c:v>') && c.includes('<c:barDir val="col"/>'));
+      assert(enemyDyn, 'немає графіка динаміки ворожих згадок');
+      eq(ptCount(enemyDyn), 12, 'місяців на графіку ворожих згадок');
+      const typesDyn = brandParts.charts.find(c => c.includes('<c:v>Ефіри</c:v>') && c.includes('<c:barDir val="col"/>'));
+      eq(ptCount(typesDyn), 12, 'місяців на графіку «Динаміка по місяцях»');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('«Динаміка по місяцях»: малі графіки — по одному на тип, спільна шкала, місяці лише під нижнім', async () => {
+      const slide = brandParts.slides.find(s => s.includes('Динаміка по місяцях'));
+      assert(slide, 'немає слайда «Динаміка по місяцях»');
+      const typeCharts = brandParts.charts.filter(c => /<c:v>(Ефіри|Події|Статті)<\/c:v>/.test(c) && c.includes('<c:barDir val="col"/>') && !c.includes('Згадок'));
+      eq(typeCharts.length, 3, 'графіків на слайді (ефіри, події, статті)');
+      typeCharts.forEach(c => eq((c.match(/<c:ser>/g) || []).length, 1, 'рядів в одному малому графіку'));
+      const maxes = typeCharts.map(c => (c.match(/<c:max val="([\d.]+)"/) || [])[1]);
+      assert(maxes[0] && maxes.every(m => m === maxes[0]), 'шкала не спільна: ' + maxes);
+      eq(typeCharts.filter(c => !/<c:delete val="1"\/>/.test((c.match(/<c:catAx>[\s\S]*?<\/c:catAx>/) || [''])[0])).length, 1, 'підписи місяців мають бути лише під одним графіком');
+      assert(slide.includes('Разом: 15'), 'немає «Разом: 15» біля ефірів');
+    });
+    await test('продовження таблиці «Інфоприводи» — повний слайд із заголовком «(продовження)»', async () => {
+      const tableSlides = brandParts.slides.filter(s => s.includes('<a:tbl>'));
+      assert(tableSlides.length >= 2, 'таблиця з 15 рядків мала б іти на 2 слайди, а слайдів: ' + tableSlides.length);
+      tableSlides.forEach((s, i) => assert(s.includes('Інфоприводи'), `слайд таблиці №${i+1} без заголовка`));
+      assert(tableSlides.slice(1).every(s => s.includes('Інфоприводи (продовження)')), 'немає «(продовження)»');
+      tableSlides.forEach((s, i) => assert(s.includes('>Подія</a:t>'), `слайд таблиці №${i+1} без шапки`));
+    });
+    await test('стандартні кольори → фірмовий стиль: футер, шеврон, лише кольори бригади, без ▲▼', async () => {
+      brandParts.slides.slice(1).forEach((s, i) => {
+        assert(s.includes('HONOR ET PATRIA'), `слайд ${i+2} без нижнього рядка`);
+        assert(s.includes('<p:pic>'), `слайд ${i+2} без шеврона`);
+      });
+      const all = brandParts.charts.join('');
+      ['467886','B5654A','6A5ACD','2E7D5B'].forEach(c => assert(!all.includes(c), 'у графіках чужий колір ' + c));
+      assert(all.includes('B3432B'), 'ворожі згадки не червоні');
+      assert(!brandParts.slides.join('').match(/[▲▼]/), 'у слайдах ▲ або ▼');
+    });
+    await test('власні кольори з «Персоналізації» → звіт у цих кольорах, без фірмового футера', async () => {
+      const p = await openPage(ctx, url, brandDb({accentColor:'#3366CC'}));
+      const parts = await reportParts(p);
+      assert(parts.charts.join('').includes('3366CC'), 'графіки не у власному кольорі');
+      assert(!parts.slides.join('').includes('HONOR ET PATRIA'), 'фірмовий футер у звіті з власними кольорами');
+      const enemyDyn = parts.charts.find(c => c.includes('<c:v>Згадок</c:v>') && c.includes('<c:barDir val="col"/>'));
+      eq(ptCount(enemyDyn), 12, 'порожні місяці виправлено й тут');
+      assert(parts.slides.filter(s => s.includes('<a:tbl>')).slice(1).every(s => s.includes('Інфоприводи (продовження)')), 'продовження без заголовка');
+      await p.close();
+    });
+    await ctx.close();
   } finally {
     await browser.close();
     srv.close();
