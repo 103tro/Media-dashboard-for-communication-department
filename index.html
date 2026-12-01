@@ -4188,6 +4188,43 @@ function benchmarkBandsPlugin(bands){
     }
   };
 }
+/* ---- запис чисел на графіках за брендбуком бригади (скіл 103obrtro-style, «Запис чисел»):
+   розряди — нерозривним пробілом, чотиризначні — разом (якщо поруч немає довших), без ком;
+   довгий ряд (7+ значень) із великими числами — скорочено «624 К» / «64,4 К»; «Разом» — повністю ---- */
+const NBSP = ' ';
+function groupDigits(n){
+  const r = Math.round(n);
+  return (r<0?'-':'') + String(Math.abs(r)).replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
+}
+function fmtFullNum(v, maxInSeries){
+  if(typeof v!=='number' || !isFinite(v)) return String(v);
+  if(!Number.isInteger(v)) return v.toLocaleString('uk-UA');
+  const big = Math.max(Math.abs(v), Math.abs(maxInSeries||0)) >= 10000;
+  return big ? groupDigits(v) : String(v);
+}
+function fmtThousands(v, decimals){
+  return (decimals ? (v/1000).toFixed(1).replace('.', ',') : groupDigits(v/1000)) + NBSP + 'К';
+}
+// один спосіб запису для всіх значень графіка: count — скільки точок у ряду
+function chartValueFormatter(values, count){
+  const nums = values.filter(v=>typeof v==='number' && isFinite(v));
+  const max = nums.length ? Math.max(...nums.map(Math.abs)) : 0;
+  if(count >= 7 && max >= 10000) return v => fmtThousands(v, max < 100000);
+  return v => fmtFullNum(v, max);
+}
+// підписи шкали: 700 К, 3,5 М, 12,5 К; малі числа — як є
+function axisTickFmt(v){
+  const a = Math.abs(v);
+  const short = (x, unit) => (Number.isInteger(x) ? groupDigits(x) : x.toFixed(1).replace('.', ',')) + NBSP + unit;
+  if(a >= 1e6) return short(Math.round(v/1e5)/10, 'М');
+  if(a >= 10000) return short(Math.round(v/100)/10, 'К');
+  return fmtFullNum(v, 0);
+}
+function chartMaxValue(chart){
+  let max = 0;
+  chart.data.datasets.forEach(d=>d.data.forEach(v=>{ if(typeof v==='number' && isFinite(v)) max = Math.max(max, Math.abs(v)); }));
+  return max;
+}
 const barEndValueLabels = {
   id: 'barEndValueLabels',
   afterDatasetsDraw(chart){
@@ -4199,17 +4236,18 @@ const barEndValueLabels = {
       meta.data.forEach((bar, i)=>{
         const value = dataset.data[i];
         if(value==null) return;
+        const text = typeof value==='number' ? fmtFullNum(value, chartMaxValue(chart)) : String(value);
         ctx.save();
         ctx.fillStyle = '#22252A';
         ctx.font = "700 10.5px -apple-system, 'Segoe UI', sans-serif";
         if(isHorizontal){
           ctx.textAlign = 'left';
           ctx.textBaseline = 'middle';
-          ctx.fillText(value.toLocaleString('uk-UA'), bar.x + 6, bar.y);
+          ctx.fillText(text, bar.x + 6, bar.y);
         } else {
           ctx.textAlign = 'center';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(value.toLocaleString('uk-UA'), bar.x, bar.y - 4);
+          ctx.fillText(text, bar.x, bar.y - 4);
         }
         ctx.restore();
       });
@@ -4234,9 +4272,20 @@ const lineValueLabels = {
       });
     });
     ctx.save();
-    ctx.font = "700 9px -apple-system, 'Segoe UI', sans-serif";
+    ctx.font = "700 10px -apple-system, 'Segoe UI', sans-serif";
     ctx.textAlign = 'center';
-    const fmt = v => typeof v==='number' ? v.toLocaleString('uk-UA') : String(v);
+    const allValues = chart.data.datasets.flatMap(d=>d.data);
+    const numFmt = chartValueFormatter(allValues, (chart.data.labels||[]).length);
+    const fmt = v => typeof v==='number' ? numFmt(v) : String(v);
+    // a label centred on the first/last point would hang past the plot (cut off at the right
+    // edge, or sitting on the y-axis numbers at the left) — nudge it inwards instead
+    const area = chart.chartArea;
+    const baseFill = ctx.fillText.bind(ctx);
+    ctx.fillText = (text, x, y) => {
+      const half = ctx.measureText(text).width/2;
+      const cx = Math.min(Math.max(x, area.left + half + 2), chart.width - half - 2);
+      baseFill(text, cx, y);
+    };
     Object.values(byIndex).forEach(group=>{
       group.sort((a,b)=>a.point.y - b.point.y); // topmost (highest value) point first
       if(group.length === 1){
@@ -4265,6 +4314,8 @@ const lineValueLabels = {
         }
       }
     });
+    ctx.fillText = baseFill;
+    delete ctx.fillText;
     ctx.restore();
   }
 };
@@ -6583,14 +6634,9 @@ function renderSocialMetricCharts(net, months, monthLabels, years, color){
     allWrap.innerHTML = allMetrics.map((m,i)=>`
       <div style="margin-top:${i===0?0:22}px;">
         <div class="chart-label" style="color:${SOCIAL_COLORS[i%SOCIAL_COLORS.length]};">${esc(m)}</div>
-        <div class="grid-2b">
-          <div>
-            <div class="chart-inner" style="height:180px;"><canvas id="chartSocialAll_${i}_m"></canvas></div>
-          </div>
-          <div>
-            <div class="chart-inner" style="height:180px;"><canvas id="chartSocialAll_${i}_y"></canvas></div>
-          </div>
-        </div>
+        <div class="chart-inner" style="height:220px;"><canvas id="chartSocialAll_${i}_m"></canvas></div>
+        <div class="chart-label" style="margin-top:10px;">По роках</div>
+        <div class="chart-inner" style="height:160px;"><canvas id="chartSocialAll_${i}_y"></canvas></div>
       </div>
     `).join('');
     const activeMonths = months.filter(m => socialActiveYears.has(m.slice(0,4)));
@@ -6610,7 +6656,7 @@ function renderSocialMetricCharts(net, months, monthLabels, years, color){
       const yData = mYears.map(y=>DB.socialStats.filter(s=>s.network===net && s.month.startsWith(y)).reduce((a,s)=>{ const v=socialMetricValue(s,m); return a+(v||0); },0));
       const chY = new Chart(document.getElementById(`chartSocialAll_${i}_y`).getContext('2d'), {
         type:'bar',
-        data:{ labels:mYears, datasets:[{ label:m, data:yData, backgroundColor:c, borderRadius:4 }] },
+        data:{ labels:mYears.map(y=>socialYearLabel(net, y, r=>socialMetricValue(r,m)!=null)), datasets:[{ label:m, data:yData, backgroundColor:c, borderRadius:4 }] },
         options: socialBarOptions(), plugins:[barEndValueLabels],
       });
       window._socialSmallMultiples.push(chM, chY);
@@ -6630,7 +6676,7 @@ function renderSocialMetricCharts(net, months, monthLabels, years, color){
   const metricYears = years.filter(y => DB.socialStats.some(s=>s.network===net && s.month.startsWith(y) && socialMetricValue(s,metric)!=null));
   window._chartSocialViewsYear = new Chart(document.getElementById('chartSocialViewsYear').getContext('2d'), {
     type:'bar',
-    data:{ labels:metricYears, datasets:[{ label:metric, backgroundColor:color, borderRadius:4,
+    data:{ labels:metricYears.map(y=>socialYearLabel(net, y, r=>socialMetricValue(r,metric)!=null)), datasets:[{ label:metric, backgroundColor:color, borderRadius:4,
       data: metricYears.map(y=> DB.socialStats.filter(s=>s.network===net && s.month.startsWith(y)).reduce((a,s)=>{ const v=socialMetricValue(s,metric); return a+(v||0); },0)) }] },
     options: socialBarOptions(), plugins:[barEndValueLabels],
   });
@@ -6661,23 +6707,42 @@ function renderSocialPostsCharts(net, months, monthLabels, years, color){
   const postYears = years.filter(y => DB.socialStats.some(s=>s.network===net && s.month.startsWith(y) && socialMetricValue(s,SOCIAL_POSTS_METRIC)!=null));
   window._chartSocialPostsYear = new Chart(document.getElementById('chartSocialPostsYear').getContext('2d'), {
     type:'bar',
-    data:{ labels:postYears, datasets:[{ label:SOCIAL_POSTS_METRIC, backgroundColor:color, borderRadius:4,
+    data:{ labels:postYears.map(y=>socialYearLabel(net, y, r=>socialMetricValue(r,SOCIAL_POSTS_METRIC)!=null)), datasets:[{ label:SOCIAL_POSTS_METRIC, backgroundColor:color, borderRadius:4,
       data: postYears.map(y=> DB.socialStats.filter(s=>s.network===net && s.month.startsWith(y)).reduce((a,s)=>{ const v=socialMetricValue(s,SOCIAL_POSTS_METRIC); return a+(v||0); },0)) }] },
     options: socialBarOptions(), plugins:[barEndValueLabels],
   });
 }
+// tooltip always gives the exact number, even where the label on the chart is shortened to «624 К»
+function socialTooltipLabel(ctx){
+  const v = ctx.parsed && ctx.parsed.y;
+  return `${ctx.dataset.label}: ${v==null ? '—' : groupDigits(v)}`;
+}
+// x-label for a year column: a year that isn't fully covered gets its months underneath
+// («2026 / січ–лист»), so a part-year total isn't silently compared against a full year
+function socialYearLabel(net, y, hasValue){
+  const ms = MONTHS_UA_SHORT.map((_,mi)=>mi).filter(mi=>{
+    const r = DB.socialStats.find(s=>s.network===net && s.month===`${y}-${String(mi+1).padStart(2,'0')}`);
+    return r && hasValue(r);
+  });
+  if(!ms.length || ms.length===12) return y;
+  const lo = i => MONTHS_UA_SHORT[i].toLowerCase();
+  return [y, ms.length===1 ? lo(ms[0]) : `${lo(ms[0])}–${lo(ms[ms.length-1])}`];
+}
 function socialLineOptions(showLegend){
   return {
     maintainAspectRatio:false, responsive:true, layout:{padding:{top:18}},
-    plugins:{ legend:{display:!!showLegend, position:'top', align:'end', labels:{boxWidth:11, font:{size:11}}}, tooltip:{enabled:true} },
-    scales:{ y:{beginAtZero:false, ticks:{font:{size:10.5}}, grid:{color:'#EEE9DC'}}, x:{ticks:{font:{size:10.5}}, grid:{display:false}} },
+    plugins:{ legend:{display:!!showLegend, position:'top', align:'end', labels:{boxWidth:11, font:{size:11}}}, tooltip:{enabled:true, callbacks:{label:socialTooltipLabel}} },
+    // grace keeps the lowest point off the bottom edge, so its label below doesn't sit on the month names
+    scales:{ y:{beginAtZero:false, grace:'10%', ticks:{font:{size:10.5}, callback:axisTickFmt}, grid:{color:'#EEE9DC'}}, x:{ticks:{font:{size:10.5}}, grid:{display:false}} },
   };
 }
 function socialBarOptions(showLegend){
   return {
     maintainAspectRatio:false, responsive:true,
-    plugins:{ legend:{display:!!showLegend, position:'top', align:'end', labels:{boxWidth:11, font:{size:11}}}, tooltip:{enabled:true} },
-    scales:{ y:{beginAtZero:true, grace:'12%', ticks:{font:{size:10.5}}, grid:{color:'#EEE9DC'}}, x:{ticks:{font:{size:10.5}}, grid:{display:false}} },
+    plugins:{ legend:{display:!!showLegend, position:'top', align:'end', labels:{boxWidth:11, font:{size:11}}}, tooltip:{enabled:true, callbacks:{label:socialTooltipLabel}} },
+    // thin columns: room for many years side by side without one fat block filling the panel
+    datasets:{ bar:{ maxBarThickness:56 } },
+    scales:{ y:{beginAtZero:true, grace:'12%', ticks:{font:{size:10.5}, callback:axisTickFmt}, grid:{color:'#EEE9DC'}}, x:{ticks:{font:{size:10.5}}, grid:{display:false}} },
   };
 }
 /* ---- conversion %: what share of metric A became metric B, per month — a plain single-axis

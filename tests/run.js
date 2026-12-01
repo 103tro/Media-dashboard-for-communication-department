@@ -1048,6 +1048,66 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       await p.close();
     });
     await ctx.close();
+    // =====================================================================
+    group('16. Соцмережі: запис чисел на графіках і графік по роках окремо');
+    ctx = await newContext(browser);
+    const socialViews = [265091,308381,295246,347057,373222,623851,424382,392586,273515,482279,295265,468443,
+                         213996,242948,273900,364488,322531,288953,306505,432354,227075,206895,200441];
+    const socialDb = () => {
+      const stats = socialViews.map((v,i) => {
+        const y = 2025 + Math.floor(i/12), m = i%12 + 1;
+        return {id:'s'+i, network:'Facebook', month:`${y}-${String(m).padStart(2,'0')}`, subscribers:1000+i, extra:{'Views':v, 'Viewers':Math.round(v/4)}};
+      });
+      return JSON.stringify({broadcasts:[], contacts:[], socialNetworks:['Facebook'], socialMetrics:{Facebook:['Views','Viewers']}, socialStats:stats});
+    };
+    await test('правила брендбуку: довгий ряд — «624 К» / «64,4 К», короткий — повністю, без ком', async () => {
+      const p = await openPage(ctx, url, null);
+      const r = await p.evaluate(() => {
+        const long = [623851,200441,1,2,3,4,5];
+        const mid  = [64432,1,2,3,4,5,6];
+        const f1 = chartValueFormatter(long, 7), f2 = chartValueFormatter(mid, 7);
+        const f3 = chartValueFormatter([213996,1000], 2), f4 = chartValueFormatter([4733,12,1,2,3,4,5], 7);
+        return [f1(623851), f1(200441), f2(64432), f3(213996), f4(4733), axisTickFmt(700000), axisTickFmt(3500000), axisTickFmt(50000), axisTickFmt(800)];
+      });
+      eq(r, ['624 К','200 К','64,4 К','213 996','4733','700 К','3,5 М','50 К','800']);
+      await p.close();
+    });
+    await test('«Усі разом»: місячний графік на всю ширину, графік по роках — окремо під ним, вузькі стовпці', async () => {
+      const p = await openPage(ctx, url, socialDb());
+      await p.evaluate(() => { setTab('social'); collapsedPanels.delete('socialViewsBody'); collapsedPanels.delete('socialPostsBody'); applyCollapseVisuals(); socialViewMode = 'all'; renderSocial(); });
+      const r = await p.evaluate(() => {
+        const wrap = document.getElementById('socialViewsAllWrap').getBoundingClientRect();
+        const m = document.getElementById('chartSocialAll_0_m').getBoundingClientRect();
+        const y = document.getElementById('chartSocialAll_0_y').getBoundingClientRect();
+        const chY = Chart.getChart(document.getElementById('chartSocialAll_0_y'));
+        const chM = Chart.getChart(document.getElementById('chartSocialAll_0_m'));
+        return { wide: m.width > wrap.width*0.9, below: y.top >= m.bottom, thin: chY.getDatasetMeta(0).data[0].width <= 60,
+                 tick: chM.options.scales.y.ticks.callback(600000), yearTick: chY.options.scales.y.ticks.callback(3000000),
+                 years: chY.data.labels };
+      });
+      assert(r.wide, 'місячний графік не на всю ширину');
+      assert(r.below, 'графік по роках не під місячним');
+      assert(r.thin, 'стовпці по роках не вужчі');
+      eq(r.tick, '600 К', 'шкала місячного графіка');
+      eq(r.yearTick, '3 М', 'шкала графіка по роках');
+      eq(r.years, ['2025', ['2026','січ–лист']], 'неповний рік підписано періодом');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('«Окремо»: шкала без ком, стовпці по роках вузькі', async () => {
+      const p = await openPage(ctx, url, socialDb());
+      await p.evaluate(() => { setTab('social'); collapsedPanels.delete('socialViewsBody'); collapsedPanels.delete('socialPostsBody'); applyCollapseVisuals(); socialViewMode = 'single'; renderSocial(); });
+      const r = await p.evaluate(() => {
+        const chM = Chart.getChart(document.getElementById('chartSocialViewsMonth'));
+        const chY = Chart.getChart(document.getElementById('chartSocialViewsYear'));
+        return { tick: chM.options.scales.y.ticks.callback(450000), thin: chY.getDatasetMeta(0).data[0].width <= 60 };
+      });
+      eq(r.tick, '450 К');
+      assert(r.thin, 'стовпці по роках не вужчі');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await ctx.close();
   } finally {
     await browser.close();
     srv.close();
