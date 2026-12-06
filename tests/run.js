@@ -301,7 +301,8 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
                      topicLink:HOSTILE_LINK, noteLink:HOSTILE_LINK, fileLink:HOSTILE_LINK, photoLink:HOSTILE_LINK},
                     {id:'b2', date:HOSTILE, status:HOSTILE, type:'ефір', channel:'k', topic:'t'},
                     {id:'b3', date:'2026-03-06', status:'вийшов', type:'інтерв\'ю', channel:HOSTILE, topic:HOSTILE, guest:HOSTILE, note:HOSTILE, topicLink:HOSTILE_LINK},
-                    {id:'b4', date:'2026-03-07', status:'вийшов', type:'стаття', channel:HOSTILE, topic:HOSTILE, guest:HOSTILE, note:HOSTILE, topicLink:HOSTILE_LINK},
+                    {id:'b4', date:'2026-03-07', status:'вийшов', type:'стаття', channel:HOSTILE, topic:HOSTILE, guest:HOSTILE, note:HOSTILE, topicLink:HOSTILE_LINK, sourceId:'b1'},
+                    {id:'b6', date:'2026-03-09', status:'вийшов', type:'стаття', channel:'k', topic:'t', sourceId:HOSTILE},
                     {id:'b5', date:'2026-03-08', status:'вийшов', type:HOSTILE, channel:'k', topic:'t'}],
         contacts:[{id:'c1', region:HOSTILE, media:HOSTILE, name:HOSTILE, position:HOSTILE, phone:HOSTILE, email:HOSTILE, mediaLink:HOSTILE_LINK, nameLink:HOSTILE_LINK,
                    projects:[{name:HOSTILE, link:HOSTILE_LINK}], cooperation:HOSTILE, note:HOSTILE}],
@@ -1105,6 +1106,93 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       eq(r.tick, '450 К');
       assert(r.thin, 'стовпці по роках не вужчі');
       eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+
+    // =====================================================================
+    group('17. Пов\'язані статті (репости) до ефіру, інтерв\'ю чи статті');
+    ctx = await newContext(browser);
+    const rp = (id, type, extra) => ({id, date:'2026-05-0'+(1+id.length%8), status:'done', type, channel:'Канал '+id, topic:'Тема '+id, ...(extra||{})});
+    const repostDb = () => JSON.stringify({contacts:[], broadcasts:[
+      rp('int1','інтерв\'ю'), rp('ef1','ефір'), rp('st1','стаття'), rp('st2','стаття'), rp('st3','стаття', {sourceId:'int1'}),
+      rp('ev1','подія'),
+    ]});
+    const vis = (p) => p.evaluate(() => ['f_eventLinkWrap','f_linkedBroadcastsWrap','f_linkedArticlesWrap','f_sourceWrap'].map(id => document.getElementById(id).style.display !== 'none'));
+    await test('блок «Пов\'язані статті» є в ефірі, інтерв\'ю і статті; «Першоджерело» — лише в статті', async () => {
+      const p = await openPage(ctx, url, repostDb());
+      await p.evaluate(() => openBroadcastModal('int1'));
+      eq(await vis(p), [true,false,true,false], 'інтерв\'ю');
+      await p.selectOption('#f_type', 'ефір');
+      eq(await vis(p), [true,false,true,false], 'ефір');
+      await p.selectOption('#f_type', 'стаття');
+      eq(await vis(p), [true,false,true,true], 'стаття');
+      await p.selectOption('#f_type', 'подія');
+      eq(await vis(p), [false,true,false,false], 'подія');
+      await p.selectOption('#f_type', 'реклама');
+      eq(await vis(p), [true,false,false,false], 'реклама');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('в інтерв\'ю можна знайти й прив\'язати статтю, а потім відв\'язати', async () => {
+      const p = await openPage(ctx, url, repostDb());
+      await p.evaluate(() => openBroadcastModal('int1'));
+      eq(await p.locator('#f_linkedArticlesList [data-unlink-article]').count(), 1, 'уже прив\'язана st3');
+      await p.fill('#f_addArticleSearch', 'Тема st');
+      const opts = await p.locator('#f_addArticleAutocomplete .multi-name-option').allTextContents();
+      assert(opts.length === 2 && opts.every(o => /Тема st[12]/.test(o)), 'у підказках лише вільні статті: ' + JSON.stringify(opts));
+      await p.locator('#f_addArticleAutocomplete .multi-name-option', {hasText:'Тема st1'}).dispatchEvent('mousedown');
+      await p.waitForFunction(() => DB.broadcasts.find(b => b.id==='st1').sourceId === 'int1');
+      const saved = JSON.parse(await lsGet(p));
+      eq(saved.broadcasts.find(b => b.id==='st1').sourceId, 'int1', 'збережено у сховищі');
+      eq(await p.locator('#f_linkedArticlesList [data-unlink-article]').count(), 2);
+      await p.locator('#f_linkedArticlesList [data-unlink-article="st3"]').click();
+      await p.waitForFunction(() => !DB.broadcasts.find(b => b.id==='st3').sourceId);
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('у статті можна вибрати першоджерело (ефір, інтерв\'ю чи статтю), подію — ні; зберігається формою', async () => {
+      const p = await openPage(ctx, url, repostDb());
+      await p.evaluate(() => openBroadcastModal('st2'));
+      await p.fill('#f_sourceSearch', 'Тема');
+      const opts = await p.locator('#f_sourceAutocomplete .multi-name-option').allTextContents();
+      assert(!opts.some(o => /ev1|st2/.test(o)), 'подія чи сама стаття серед варіантів: ' + JSON.stringify(opts));
+      assert(opts.some(o => /int1/.test(o)) && opts.some(o => /ef1/.test(o)) && opts.some(o => /st1/.test(o)), 'немає потрібних варіантів: ' + JSON.stringify(opts));
+      await p.locator('#f_sourceAutocomplete .multi-name-option', {hasText:'Тема ef1'}).dispatchEvent('mousedown');
+      await p.evaluate(() => saveBroadcast());
+      await p.waitForFunction(() => DB.broadcasts.find(b => b.id==='st2').sourceId === 'ef1');
+      await p.evaluate(() => openBroadcastModal('st2'));
+      assert(/Тема ef1/.test(await p.inputValue('#f_sourceSearch')), 'при редагуванні першоджерело підставляється');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('зв\'язок не зачіпає подій та інфоприводів; не можна зациклити', async () => {
+      const p = await openPage(ctx, url, repostDb());
+      const r = await p.evaluate(() => {
+        // st1 — першоджерело для st3? st3 уже має джерело int1; робимо ланцюг st1 ← st2, тоді st2 не може стати джерелом для st1
+        DB.broadcasts.find(b => b.id==='st2').sourceId = 'st1';
+        return { ev: DB.broadcasts.filter(b => b.eventId).length,
+                 cand: sourceCandidates('st1').map(b => b.id), kids: articleCandidates('st2').map(b => b.id) };
+      });
+      eq(r.ev, 0, 'eventId не з\'явився');
+      assert(!r.cand.includes('st2') && !r.cand.includes('st1'), 'зациклення першоджерела: ' + JSON.stringify(r.cand));
+      assert(!r.kids.includes('st1') && !r.kids.includes('st2'), 'зациклення статей: ' + JSON.stringify(r.kids));
+      await p.close();
+    });
+    await test('у списку видно «Пов\'язані статті: N» і «Першоджерело: …»', async () => {
+      const p = await openPage(ctx, url, repostDb());
+      await p.evaluate(() => setTab('broadcasts'));
+      const t = await p.evaluate(() => ({ int1: document.querySelector('tr[data-id="int1"]').innerText, st3: document.querySelector('tr[data-id="st3"]').innerText }));
+      assert(/Пов'язані статті: 1/.test(t.int1), 'немає лічильника: ' + t.int1);
+      assert(/Першоджерело: Тема int1/.test(t.st3), 'немає першоджерела: ' + t.st3);
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('видалення першоджерела знімає зв\'язок зі статей', async () => {
+      const p = await openPage(ctx, url, repostDb());
+      await p.evaluate(() => { openBroadcastModal('int1'); });
+      await p.evaluate(() => deleteBroadcast());
+      await p.waitForFunction(() => !DB.broadcasts.some(b => b.id==='int1'));
+      eq(await p.evaluate(() => DB.broadcasts.find(b => b.id==='st3').sourceId || null), null);
       await p.close();
     });
     await ctx.close();
