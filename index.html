@@ -1263,6 +1263,19 @@ select, .select{
         <div id="f_addBroadcastAutocomplete" class="multi-name-popup hidden"></div>
         <div id="f_linkedBroadcastsList" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;"></div>
       </div>
+      <div class="field" id="f_sourceWrap" style="position:relative; display:none;">
+        <label>Першоджерело <span style="font-weight:400; color:var(--ink-faint);">(необов'язково — ефір, інтерв'ю чи стаття, яку поширили далі)</span></label>
+        <input type="text" id="f_sourceSearch" placeholder="Пошук за темою чи каналом" autocomplete="off">
+        <input type="hidden" id="f_sourceId" value="">
+        <div id="f_sourceAutocomplete" class="multi-name-popup hidden"></div>
+      </div>
+      <div class="field" id="f_linkedArticlesWrap" style="position:relative; display:none;">
+        <label>Пов'язані статті <span style="font-weight:400; color:var(--ink-faint);">(репости, передруки — необов'язково)</span></label>
+        <div id="f_linkedArticlesHint" class="field-hint" style="display:none;">Спершу збережіть запис — тоді зможете додавати пов'язані статті</div>
+        <input type="text" id="f_addArticleSearch" placeholder="Пошук серед статей — за темою чи каналом" autocomplete="off">
+        <div id="f_addArticleAutocomplete" class="multi-name-popup hidden"></div>
+        <div id="f_linkedArticlesList" style="margin-top:8px; display:flex; flex-direction:column; gap:6px;"></div>
+      </div>
       <div class="field-row">
         <div class="field"><label id="f_topicLabel">Тема</label><input type="text" id="f_topic" placeholder="Коротка назва матеріалу"></div>
         <div class="field"><label>Лінк на тему</label><input type="url" id="f_topicLink" placeholder="https://…"></div>
@@ -4857,6 +4870,17 @@ function openMediaInfoModal(channel){
 }
 function closeMediaInfoModal(){ document.getElementById('mediaInfoModal').classList.remove('open'); }
 
+// підпис під темою: скільки статей поширили цей матеріал / звідки взято статтю
+function repostNoteHtml(x){
+  const parts = [];
+  if(x.type==='стаття' && x.sourceId){
+    const src = DB.broadcasts.find(b=>b.id===x.sourceId);
+    if(src) parts.push(`Першоджерело: ${esc(src.topic || src.channel || 'Без назви')}`);
+  }
+  const n = SOURCE_TYPES.has(x.type) ? linkedArticlesOf(x.id).length : 0;
+  if(n) parts.push(`Пов'язані статті: ${n}`);
+  return parts.map(t=>`<div class="cell-note">${t}</div>`).join('');
+}
 function broadcastRowHtml(x){
   const materials = [];
   if(x.fileLink) materials.push(linkIcon(x.fileLink, x.type==='реклама' ? 'Матеріали кампанії' : 'Вихідний файл', iconFile));
@@ -4872,6 +4896,7 @@ function broadcastRowHtml(x){
       <td class="cell-topic">
         ${safeUrl(x.topicLink) ? `<a href="${safeHref(x.topicLink)}" target="_blank" rel="noopener">${esc(x.topic)||'(без назви)'}</a>` : `${esc(x.topic)||'—'}`}
         ${x.note ? `<div class="cell-note">${esc(x.note)}</div>` : ''}
+        ${repostNoteHtml(x)}
       </td>
       <td>${x.guest ? x.guest.split(',').map(g=>g.trim()).filter(Boolean).map(g=>`<span class="guest-link" data-guest="${attr(g)}">${esc(g)}</span>`).join(', ') : '—'}${x.journalist ? `<div class="cell-note">Журналіст: ${x.journalist.split(',').map(g=>g.trim()).filter(Boolean).map(g=>`<span class="guest-link" data-guest="${attr(g)}">${esc(g)}</span>`).join(', ')}</div>` : ''}</td>
       <td>${x.status==='done' ? '<span class="tag tag-done">Вийшло</span>' : '<span class="tag tag-plan">Заплановано</span>'}</td>
@@ -5072,6 +5097,9 @@ function openBroadcastModal(id){
   const linkedEvent = x && x.eventId ? DB.broadcasts.find(b=>b.id===x.eventId) : null;
   document.getElementById('f_eventSearch').value = linkedEvent ? eventPickLabel(linkedEvent) : '';
   document.getElementById('f_eventId').value = linkedEvent ? linkedEvent.id : '';
+  const source = x && x.sourceId ? DB.broadcasts.find(b=>b.id===x.sourceId) : null;
+  document.getElementById('f_sourceSearch').value = source ? eventPickLabel(source) : '';
+  document.getElementById('f_sourceId').value = source ? source.id : '';
   updateEventLinkFieldsVisibility();
   updateAdFieldsVisibility();
   document.getElementById('f_topic').value = x ? x.topic : '';
@@ -5158,6 +5186,7 @@ async function saveBroadcast(){
     dateEnd: document.getElementById('f_type').value==='реклама' ? getDateFieldValue('f_dateEnd') : null,
     medium: document.getElementById('f_type').value==='реклама' ? Array.from(currentMediumSelection) : null,
     eventId: document.getElementById('f_eventId').value || null,
+    sourceId: (document.getElementById('f_type').value==='стаття' && document.getElementById('f_sourceId').value) || null,
     topic: document.getElementById('f_topic').value.trim(),
     topicLink: document.getElementById('f_topicLink').value.trim() || null,
     guest: normalizeGuestField(document.getElementById('f_guest').value.trim()),
@@ -5174,6 +5203,8 @@ async function saveBroadcast(){
   if(editingBroadcastId){
     const idx = DB.broadcasts.findIndex(b=>b.id===editingBroadcastId);
     DB.broadcasts[idx] = {...DB.broadcasts[idx], ...payload};
+    // запис перестав бути ефіром/інтерв'ю/статтею — його репости більше ні на що не вказують
+    if(!SOURCE_TYPES.has(payload.type)) linkedArticlesOf(editingBroadcastId).forEach(b=>{ b.sourceId = null; });
   } else {
     DB.broadcasts.unshift({id:uid('b'), ...payload});
   }
@@ -5186,6 +5217,7 @@ async function deleteBroadcast(){
   if(!editingBroadcastId) return;
   if(!confirm('Видалити цей запис? Дію не можна скасувати.')) return;
   DB.broadcasts = DB.broadcasts.filter(b=>b.id!==editingBroadcastId);
+  DB.broadcasts.forEach(b=>{ if(b.sourceId===editingBroadcastId) b.sourceId = null; });
   await saveDB(true);
   closeBroadcastModal();
   renderNav(); renderBroadcasts(); renderOverview(); renderCrosstab();
@@ -7582,6 +7614,63 @@ function updateEventLinkFieldsVisibility(){
     document.getElementById('f_addBroadcastSearch').style.display = hasId ? '' : 'none';
     renderLinkedBroadcastsList();
   }
+  const isSourceType = SOURCE_TYPES.has(type);
+  document.getElementById('f_linkedArticlesWrap').style.display = isSourceType ? '' : 'none';
+  document.getElementById('f_sourceWrap').style.display = type==='стаття' ? '' : 'none';
+  if(isSourceType){
+    const hasId = !!editingBroadcastId;
+    document.getElementById('f_linkedArticlesHint').style.display = hasId ? 'none' : '';
+    document.getElementById('f_addArticleSearch').style.display = hasId ? '' : 'none';
+    renderLinkedArticlesList();
+  }
+}
+/* ---- пов'язані статті (репости) ----
+   Окремий від подій зв'язок: стаття (b.sourceId) вказує на своє першоджерело — ефір, інтерв'ю
+   чи іншу статтю. Як і з подіями, його можна задати з будь-якого боку: у формі статті
+   («Першоджерело») або у формі першоджерела («Пов'язані статті»). Події й інфоприводи
+   цей зв'язок не зачіпає. */
+const SOURCE_TYPES = new Set(['ефір', "інтерв'ю", 'стаття']);
+// id запису та всіх, від кого він походить (щоб не зациклити: A ← B ← A)
+function sourceAncestors(id){
+  const seen = new Set();
+  let cur = DB.broadcasts.find(b=>b.id===id);
+  while(cur && !seen.has(cur.id)){
+    seen.add(cur.id);
+    cur = cur.sourceId ? DB.broadcasts.find(b=>b.id===cur.sourceId) : null;
+  }
+  return seen;
+}
+// статті, які можна прив'язати до запису id як його репости
+function articleCandidates(id){
+  const ancestors = sourceAncestors(id);
+  return DB.broadcasts.filter(b=>b.type==='стаття' && b.sourceId!==id && !ancestors.has(b.id));
+}
+// записи, які можуть бути першоджерелом для статті id (не вона сама й не її нащадки)
+function sourceCandidates(id){
+  return DB.broadcasts.filter(b=>SOURCE_TYPES.has(b.type) && (!id || !sourceAncestors(b.id).has(id)));
+}
+function linkedArticlesOf(id){
+  return id ? DB.broadcasts.filter(b=>b.sourceId===id && b.type==='стаття') : [];
+}
+function renderLinkedArticlesList(){
+  const list = document.getElementById('f_linkedArticlesList');
+  if(!editingBroadcastId){ list.innerHTML = ''; return; }
+  const linked = linkedArticlesOf(editingBroadcastId);
+  list.innerHTML = linked.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')).map(b=>`
+    <div style="display:flex; align-items:center; gap:8px; font-size:13px;">
+      <span style="color:var(--ink-faint); font-family:var(--font-mono); font-size:11.5px; min-width:72px;">${fmtDate(b.date)}</span>
+      <span style="flex:1;">${esc(b.topic || b.channel || 'Без назви')}${b.topic && b.channel ? ` <span style="color:var(--ink-faint);">(${esc(b.channel)})</span>` : ''}</span>
+      <button type="button" class="icon-btn" data-unlink-article="${attr(b.id)}" title="Прибрати зв'язок">${iconTrash}</button>
+    </div>`).join('') || `<div class="field-hint">Ще жодної статті не пов'язано</div>`;
+  list.querySelectorAll('[data-unlink-article]').forEach(btn=>{
+    btn.addEventListener('click', async ()=>{
+      const b = DB.broadcasts.find(x=>x.id===btn.dataset.unlinkArticle);
+      if(b) b.sourceId = null;
+      await saveDB(true);
+      renderLinkedArticlesList();
+      renderBroadcasts();
+    });
+  });
 }
 // ad campaigns ('реклама') reshape the same form: a period instead of a single date, a
 // multi-select "носій" list, and a few relabeled fields — everything else (спікер, journalist,
@@ -7644,19 +7733,29 @@ function renderLinkedBroadcastsList(){
   });
 }
 function wireAddBroadcastToEventPicker(){
-  const input = document.getElementById('f_addBroadcastSearch');
-  const popup = document.getElementById('f_addBroadcastAutocomplete');
+  wireAddLinkedPicker('f_addBroadcastSearch', 'f_addBroadcastAutocomplete',
+    ()=>DB.broadcasts.filter(b=>b.type!=='подія' && b.eventId!==editingBroadcastId && b.id!==editingBroadcastId),
+    b=>{ b.eventId = editingBroadcastId; },
+    ()=>{ renderLinkedBroadcastsList(); renderBroadcasts(); renderOverview(); });
+}
+function wireAddArticlePicker(){
+  wireAddLinkedPicker('f_addArticleSearch', 'f_addArticleAutocomplete',
+    ()=>articleCandidates(editingBroadcastId),
+    b=>{ b.sourceId = editingBroadcastId; },
+    ()=>{ renderLinkedArticlesList(); renderBroadcasts(); });
+}
+// пошук запису й миттєве прив'язування до того, що зараз редагується (пов'язані ефіри події,
+// пов'язані статті ефіру/інтерв'ю/статті)
+function wireAddLinkedPicker(inputId, popupId, candidates, link, after){
+  const input = document.getElementById(inputId);
+  const popup = document.getElementById(popupId);
   let activeIndex = -1;
-  function candidates(){
-    return DB.broadcasts.filter(b=>b.type!=='подія' && b.eventId!==editingBroadcastId && b.id!==editingBroadcastId);
-  }
   async function pick(b){
-    b.eventId = editingBroadcastId;
+    link(b);
     await saveDB(true);
     input.value = '';
     popup.classList.add('hidden'); popup.innerHTML = '';
-    renderLinkedBroadcastsList();
-    renderBroadcasts(); renderOverview();
+    after();
   }
   function highlight(){ popup.querySelectorAll('.multi-name-option').forEach((el,i)=>el.classList.toggle('active', i===activeIndex)); }
   function currentMatches(){
@@ -7696,15 +7795,17 @@ function eventPickLabel(ev){
 // event needs to SAVE an id while DISPLAYING a human label — so it keeps its own hidden
 // field for the real value, only using the visible input as the search/display surface
 function wireEventPicker(searchInputId, hiddenInputId, popupId, excludeIdFn){
+  wireRecordPicker(searchInputId, hiddenInputId, popupId, ()=>{
+    const excludeId = excludeIdFn();
+    return DB.broadcasts.filter(b=>b.type==='подія' && b.id!==excludeId);
+  }, (q, ev)=>textsMatch(q, ev.topic) || (ev.date||'').includes(q));
+}
+function wireRecordPicker(searchInputId, hiddenInputId, popupId, candidates, matchFn){
   const input = document.getElementById(searchInputId);
   const hidden = document.getElementById(hiddenInputId);
   const popup = document.getElementById(popupId);
   if(!input || !hidden || !popup) return;
   let activeIndex = -1;
-  function candidates(){
-    const excludeId = excludeIdFn();
-    return DB.broadcasts.filter(b=>b.type==='подія' && b.id!==excludeId);
-  }
   function pick(ev){
     input.value = eventPickLabel(ev);
     hidden.value = ev.id;
@@ -7718,7 +7819,7 @@ function wireEventPicker(searchInputId, hiddenInputId, popupId, excludeIdFn){
     activeIndex = -1;
     const q = input.value.trim();
     if(!q){ popup.classList.add('hidden'); popup.innerHTML=''; return; }
-    const matches = candidates().filter(ev=>textsMatch(q, ev.topic) || (ev.date||'').includes(q)).slice(0,8);
+    const matches = candidates().filter(ev=>matchFn(q, ev)).slice(0,8);
     if(!matches.length){ popup.classList.add('hidden'); popup.innerHTML=''; return; }
     popup.innerHTML = matches.map(ev=>`<div class="multi-name-option" data-id="${attr(ev.id)}">${esc(eventPickLabel(ev))}</div>`).join('');
     popup.classList.remove('hidden');
@@ -7735,7 +7836,7 @@ function wireEventPicker(searchInputId, hiddenInputId, popupId, excludeIdFn){
     if(!options.length) return;
     if(e.key==='ArrowDown'){ e.preventDefault(); activeIndex=(activeIndex+1)%options.length; highlight(); }
     else if(e.key==='ArrowUp'){ e.preventDefault(); activeIndex=(activeIndex-1+options.length)%options.length; highlight(); }
-    else if(e.key==='Enter'){ if(activeIndex>=0){ e.preventDefault(); const q=input.value.trim(); const matches=candidates().filter(ev=>textsMatch(q, ev.topic) || (ev.date||'').includes(q)).slice(0,8); pick(matches[activeIndex]); } }
+    else if(e.key==='Enter'){ if(activeIndex>=0){ e.preventDefault(); const q=input.value.trim(); const matches=candidates().filter(ev=>matchFn(q, ev)).slice(0,8); pick(matches[activeIndex]); } }
     else if(e.key==='Escape'){ popup.classList.add('hidden'); popup.innerHTML=''; }
   });
 }
@@ -8202,6 +8303,9 @@ function wireFormFieldHelpers(){
   ); // single value
   wireEventPicker('f_eventSearch', 'f_eventId', 'f_eventAutocomplete', ()=>editingBroadcastId);
   wireAddBroadcastToEventPicker();
+  wireRecordPicker('f_sourceSearch', 'f_sourceId', 'f_sourceAutocomplete', ()=>sourceCandidates(editingBroadcastId),
+    (q, b)=>textsMatch(q, b.topic) || textsMatch(q, b.channel) || (b.date||'').includes(q));
+  wireAddArticlePicker();
   document.getElementById('f_type').addEventListener('change', ()=>{ updateEventLinkFieldsVisibility(); updateAdFieldsVisibility(); });
   document.getElementById('f_addMediumBtn').addEventListener('click', addNewMedium);
   document.getElementById('f_newMedium').addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ e.preventDefault(); addNewMedium(); } });
