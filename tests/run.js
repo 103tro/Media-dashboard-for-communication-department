@@ -1203,13 +1203,16 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       const b = [];
       const add = (type, n, extra) => { for(let i=0;i<n;i++) b.push({id:type+i, date:'2025-04-10', status:'done', type, channel:'Канал '+(i%2), topic:'Т '+type+i, guest:'', ...(extra||{})}); };
       add('ефір', 5, {eventId:'подія0'}); add("інтерв'ю", 3); add('стаття', 7); add('подія', 2); add('реклама', 1);
-      const stat = (net, m, extra) => ({id:net+m, network:net, month:m, extra});
+      const stat = (net, m, extra, subscribers) => ({id:net+m, network:net, month:m, extra, subscribers});
       return JSON.stringify({lastBackupAt:new Date().toISOString(), contacts:[], broadcasts:b,
         socialNetworks:['Facebook','Instagram'],
         socialMetrics:{Facebook:['Views','Viewers','Content interactions'], Instagram:['Views','Interactions']},
         socialStats:[
-          stat('Facebook','2025-01',{'Views':100000,'Viewers':40000,'Content interactions':1000}),
-          stat('Facebook','2025-02',{'Views':300000,'Viewers':50000,'Content interactions':5000}),
+          // грудень попереднього року — точка відліку приросту; січень 2026 — уже після звітного періоду
+          stat('Facebook','2024-12',{}, 4000),
+          stat('Facebook','2026-01',{}, 9000),
+          stat('Facebook','2025-01',{'Views':100000,'Viewers':40000,'Content interactions':1000,'Кількість постів':100}, 4300),
+          stat('Facebook','2025-02',{'Views':300000,'Viewers':50000,'Content interactions':5000,'Кількість постів':122}, 5000),
           // місяць без взаємодій не повинен занижувати середній відсоток
           stat('Facebook','2025-03',{'Views':200000,'Viewers':10000}),
           stat('Instagram','2025-01',{'Views':10000,'Interactions':700}),
@@ -1240,6 +1243,13 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       const ig = sumSlides.find(x => x.includes('Instagram — підсумок'));
       ['10 000|переглядів', '700|взаємодій', '7,00%', 'Дуже добре'].forEach(t => assert(ig.includes(t), 'Instagram: немає «' + t + '»: ' + ig));
       assert(!ig.includes('глядачів'), 'в Instagram немає метрики глядачів');
+    });
+    await test('у підсумку мережі — підписники з приростом за рік і кількість публікацій', async () => {
+      const fb = sumSlides.find(x => x.includes('Facebook — підсумок'));
+      // звіт за 2025: на кінець періоду 5 000 (а не пізніші 9 000), приріст від грудня 2024 — 1 000
+      ['5 000|підписників на кінець періоду|+1 000 за рік', '222|публікації'].forEach(t => assert(fb.includes(t), 'Facebook: немає «' + t + '»: ' + fb));
+      const ig = sumSlides.find(x => x.includes('Instagram — підсумок'));
+      assert(!/підписник|публікац/.test(ig), 'без внесених даних цих цифр немає: ' + ig);
     });
     await test('перед таблицею «Інфоприводи» — слайд з великими цифрами', async () => {
       const i = sumSlides.findIndex(x => x.includes('Інфоприводи — підсумок'));
