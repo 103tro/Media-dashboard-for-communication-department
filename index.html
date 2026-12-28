@@ -3395,18 +3395,35 @@ async function generateReport(type, key){
         const n = monthsWithData.length;
         addSlideTitle(sum, `${net} — підсумок`, `Соцмережі · ${periodCaps}`,
           n < fullMonths ? `${bounds.label} · дані за ${n} ${pluralUA(n,'місяць','місяці','місяців')}` : bounds.label, {subSize:12});
-        if(stats.length) addBigStats(sum, stats, 1.9, 48);
+        if(stats.length) addBigStats(sum, stats, 1.6, 48);
+        // другий ряд: підписники з приростом за період і кількість публікацій — лише коли їх внесено
+        const audience = [];
+        // для минулого періоду — стан на його кінець, а не пізніші цифри
+        const subsRows = DB.socialStats.filter(s=>s.network===net && s.subscribers!=null && s.month<=periodMonthEnd).sort((a,b)=>a.month.localeCompare(b.month));
+        if(subsRows.length){
+          const isLatest = !DB.socialStats.some(s=>s.network===net && s.subscribers!=null && s.month>periodMonthEnd);
+          const label = [{text: isLatest ? 'підписників зараз' : 'підписників на кінець періоду'}];
+          if(socialGrowthSteps(net).some(g=>g.month>=periodMonthStart && g.month<=periodMonthEnd)){
+            const span = {month:'за місяць', quarter:'за квартал', half:'за півріччя', year:'за рік'}[type] || 'за весь час';
+            label[0].options = {breakLine:true};
+            label.push({text:`${growthTotal>0?'+':''}${bigNum(growthTotal)} ${span}`, options:{bold:true, color: growthTotal<0?C.red:C.green}});
+          }
+          audience.push([bigNum(subsRows[subsRows.length-1].subscribers), label]);
+        }
+        if(hasData(SOCIAL_POSTS_METRIC)) audience.push([bigNum(postsTotal), pluralUA(postsTotal,'публікація','публікації','публікацій')]);
+        if(audience.length) addBigStats(sum, audience, 3.2, 40);
         // середній Engagement Rate: лише місяці, де внесені обидві цифри, щоб порожній місяць не занижував відсоток
         const both = netRows.map(r=>[socialMetricValue(r, roles.primary), socialMetricValue(r, roles.engagement)]).filter(([a,b])=>a && b!=null);
         if(roles.engagement && both.length){
           const er = both.reduce((t,x)=>t+x[1],0) / both.reduce((t,x)=>t+x[0],0) * 100;
-          sum.addText(`${er.toFixed(2).replace('.', ',')}%`, {x:0.7, y:4.0, w:11.9, h:1.3, align:'center', valign:'bottom', fontSize:80, bold:true, color:C.gold, fontFace:F, margin:0});
-          sum.addText('середній Engagement Rate', {x:0.7, y:5.35, w:11.9, h:0.4, align:'center', fontSize:16, color:C.text, fontFace:F, margin:0});
+          sum.addText(`${er.toFixed(2).replace('.', ',')}%`, {x:0.7, y:5.0, w:11.9, h:0.9, align:'center', valign:'bottom', fontSize:54, bold:true, color:C.gold, fontFace:F, margin:0});
+          const erLabel = [{text:'середній Engagement Rate', options:{color:C.text}}];
           const bench = SOCIAL_BENCHMARKS[net];
           if(bench && bench.metricA===roles.primary && bench.metricB===roles.engagement){
             const band = bench.bands.find(b=>(b.from==null || er>=b.from) && (b.to==null || er<b.to));
-            if(band) sum.addText(`Рівень: ${band.label || 'Нижче норми'}`, {x:0.7, y:5.8, w:11.9, h:0.45, align:'center', fontSize:20, bold:true, color: band.label ? C.green : C.red, fontFace:F, margin:0});
+            if(band) erLabel.push({text:`   ·   Рівень: ${band.label || 'Нижче норми'}`, options:{bold:true, color: band.label ? C.green : C.red}});
           }
+          sum.addText(erLabel, {x:0.7, y:6.0, w:11.9, h:0.4, align:'center', fontSize:17, fontFace:F, margin:0});
         }
         if(roles.secondary==='Viewers' && n>1){
           sum.addText('Глядачі — сума по місяцях: одна людина могла потрапити в кілька місяців', {x:0.7, y:6.55, w:11.9, h:0.3, align:'center', fontSize:10, italic:true, color:C.muted, fontFace:F, margin:0});
