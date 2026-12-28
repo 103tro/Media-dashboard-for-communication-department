@@ -1916,11 +1916,11 @@ function classifyType(channel){
 //  - always: shown in charts/report even with zero records; others appear only when they have data
 // (the type <select>s in the record form and the list filter are plain markup — keep them in sync)
 const RECORD_TYPES = [
-  {key:'ефір',     plural:'Ефіри',              cardLabel:'Ефірів',             color:null,      always:true},
-  {key:"інтерв'ю", plural:"Інтерв'ю",           cardLabel:"Інтерв'ю",           color:'#2E7D5B'},
-  {key:'стаття',   plural:'Статті',             cardLabel:'Статей',             color:'#6A5ACD'},
-  {key:'подія',    plural:'Події',              cardLabel:'Подій',              color:'#1E3A5C', always:true},
-  {key:'реклама',  plural:'Рекламні кампанії',  cardLabel:'Рекламних кампаній', color:'#467886'},
+  {key:'ефір',     plural:'Ефіри',              cardLabel:'Ефірів', forms:['ефір','ефіри','ефірів'],             color:null,      always:true},
+  {key:"інтерв'ю", plural:"Інтерв'ю",           cardLabel:"Інтерв'ю", forms:["інтерв'ю","інтерв'ю","інтерв'ю"],           color:'#2E7D5B'},
+  {key:'стаття',   plural:'Статті',             cardLabel:'Статей', forms:['стаття','статті','статей'],             color:'#6A5ACD'},
+  {key:'подія',    plural:'Події',              cardLabel:'Подій', forms:['подія','події','подій'],              color:'#1E3A5C', always:true},
+  {key:'реклама',  plural:'Рекламні кампанії',  cardLabel:'Рекламних кампаній', forms:['рекламна кампанія','рекламні кампанії','рекламних кампаній'], color:'#467886'},
 ];
 // types to draw for a set of per-bucket counts: the "always" ones plus any that actually have data
 function visibleTypeSeries(buckets, countFn, types){
@@ -2969,6 +2969,16 @@ async function generateReport(type, key){
       if(sub) slide.addText(sub, {x:0.7, y:1.05, w, h:0.4, fontSize:opt.subSize || 13, color:C.muted, fontFace:F, italic:!!opt.italic});
     }
   }
+  // ряд великих цифр з підписом під кожною, рівними колонками на всю ширину слайда
+  function addBigStats(slide, items, y, fontSize){
+    const colW = 11.9 / items.length;
+    items.forEach(([val, label], i)=>{
+      const x = 0.7 + i*colW;
+      slide.addText(val, {x, y, w:colW, h:1.1, align:'center', valign:'bottom', fontSize, bold:true, color:C.gold, fontFace:F, margin:0});
+      slide.addText(label, {x:x+0.1, y:y+1.18, w:colW-0.2, h:0.55, align:'center', valign:'top', fontSize:15, color:C.text, fontFace:F, margin:0});
+    });
+  }
+  const bigNum = v => v==null ? '—' : v.toLocaleString('uk-UA');
   // довга таблиця — по 12 рядків на слайд; продовження теж повний слайд: заголовок «(продовження)» і шапка
   function addPagedTable(title, eyebrow, sub, header, body, colW){
     const PER_SLIDE = 12;
@@ -3041,25 +3051,21 @@ async function generateReport(type, key){
   slide = pptx.addSlide();
   slide.background = {color:C.cream};
   addSlideTitle(slide, 'Загальна картина', `Медіа-активність · ${periodCaps}`, bounds.label);
-  const circleD = 2.7, circleGap = 0.6, circleY = 1.85;
-  const kpiCards = [
-    ['Медійних матеріалів', String(doneInPeriod.length)],
-    ['Унікальних спікерів', String(guestSet.size)],
-    ['Унікальних медіа', String(channelSet.size)],
-  ];
-  const kpiTotalW = kpiCards.length*circleD + (kpiCards.length-1)*circleGap;
-  const kpiStartX = 0.7 + (11.9-kpiTotalW)/2;
-  kpiCards.forEach(([label,val], i)=>{
-    const x = kpiStartX + i*(circleD+circleGap);
-    slide.addShape('ellipse', {x, y:circleY, w:circleD, h:circleD, fill:{color:C.white}, line:{color:C.gold, width:2.25}});
-    slide.addText(val, {x, y:circleY+circleD*0.30, w:circleD, h:circleD*0.4, align:'center', valign:'middle', fontSize:40, bold:true, color:C.gold, fontFace:F, margin:0});
-    slide.addText(label, {x:x-0.4, y:circleY+circleD+0.22, w:circleD+0.8, h:0.6, align:'center', fontSize:13, color:C.text, fontFace:F});
-  });
+  // головна цифра, під нею — з чого вона складається (типи в сумі дають загальну кількість)
+  const total = doneInPeriod.length;
+  slide.addText(bigNum(total), {x:0.7, y:1.55, w:11.9, h:1.6, align:'center', valign:'bottom', fontSize:110, bold:true, color:C.gold, fontFace:F, margin:0});
+  slide.addText(pluralUA(total,'медійний матеріал','медійні матеріали','медійних матеріалів'), {x:0.7, y:3.15, w:11.9, h:0.45, align:'center', fontSize:18, bold:true, color:C.text, fontFace:F, margin:0});
+  addBigStats(slide, visibleTypeSeries([doneInPeriod], (list, typeKey)=>list.filter(x=>x.type===typeKey).length)
+    .map(t=>[bigNum(t.data[0]), pluralUA(t.data[0], ...t.type.forms)]), 3.7, 48);
+  addBigStats(slide, [
+    [bigNum(guestSet.size), pluralUA(guestSet.size,'унікальний спікер','унікальні спікери','унікальних спікерів')],
+    [bigNum(channelSet.size), pluralUA(channelSet.size,'унікальне медіа','унікальні медіа','унікальних медіа')],
+  ], 5.05, 28);
   if(changePct !== null){
     const arrow = changePct >= 0 ? '↑' : '↓';
     const changeColor = changePct >= 0 ? (C.brand ? C.green : C.olive) : C.red;
     slide.addText(`${arrow} ${Math.abs(changePct)}% ${changePct>=0?'більше':'менше'} матеріалів, ніж за попередній період (${prevBounds.label})`,
-      {x:0.7, y:circleY+circleD+0.9, w:12, h:0.5, fontSize:14, color:changeColor, bold:true, fontFace:F, align:'center'});
+      {x:0.7, y:6.55, w:11.9, h:0.4, fontSize:13, color:changeColor, bold:true, fontFace:F, align:'center'});
   }
 
   /* ---------- Slide 3: monthly dynamics (native chart) ---------- */
@@ -3373,6 +3379,40 @@ async function generateReport(type, key){
         return Math.round((cur-yoy)/yoy*1000)/10;
       }
 
+      /* ---- slide 0: Підсумок великими цифрами ---- */
+      {
+        const netRows = DB.socialStats.filter(s=>s.network===net && monthsInPeriod.includes(s.month));
+        const hasData = metric => !!metric && netRows.some(r=>socialMetricValue(r, metric)!=null);
+        const metricWord = {Views:'переглядів', Viewers:'глядачів'};
+        const stats = [[roles.primary, primaryTotal], [roles.secondary, secondaryTotal], [roles.engagement, engagementTotal]]
+          .filter(([metric])=>metric)
+          .map(([metric, sum])=>[bigNum(hasData(metric) ? sum : null),
+            metric===roles.engagement && /interact/i.test(metric) ? `взаємодій (${metric})` : (metricWord[metric] || metric)]);
+        const sum = pptx.addSlide();
+        sum.background = {color:C.cream};
+        // неповний період чесно підписуємо: скільки місяців із даними
+        const fullMonths = type==='all' ? 0 : monthRange(periodMonthStart, periodMonthEnd).length;
+        const n = monthsWithData.length;
+        addSlideTitle(sum, `${net} — підсумок`, `Соцмережі · ${periodCaps}`,
+          n < fullMonths ? `${bounds.label} · дані за ${n} ${pluralUA(n,'місяць','місяці','місяців')}` : bounds.label, {subSize:12});
+        if(stats.length) addBigStats(sum, stats, 1.9, 48);
+        // середній Engagement Rate: лише місяці, де внесені обидві цифри, щоб порожній місяць не занижував відсоток
+        const both = netRows.map(r=>[socialMetricValue(r, roles.primary), socialMetricValue(r, roles.engagement)]).filter(([a,b])=>a && b!=null);
+        if(roles.engagement && both.length){
+          const er = both.reduce((t,x)=>t+x[1],0) / both.reduce((t,x)=>t+x[0],0) * 100;
+          sum.addText(`${er.toFixed(2).replace('.', ',')}%`, {x:0.7, y:4.0, w:11.9, h:1.3, align:'center', valign:'bottom', fontSize:80, bold:true, color:C.gold, fontFace:F, margin:0});
+          sum.addText('середній Engagement Rate', {x:0.7, y:5.35, w:11.9, h:0.4, align:'center', fontSize:16, color:C.text, fontFace:F, margin:0});
+          const bench = SOCIAL_BENCHMARKS[net];
+          if(bench && bench.metricA===roles.primary && bench.metricB===roles.engagement){
+            const band = bench.bands.find(b=>(b.from==null || er>=b.from) && (b.to==null || er<b.to));
+            if(band) sum.addText(`Рівень: ${band.label || 'Нижче норми'}`, {x:0.7, y:5.8, w:11.9, h:0.45, align:'center', fontSize:20, bold:true, color: band.label ? C.green : C.red, fontFace:F, margin:0});
+          }
+        }
+        if(roles.secondary==='Viewers' && n>1){
+          sum.addText('Глядачі — сума по місяцях: одна людина могла потрапити в кілька місяців', {x:0.7, y:6.55, w:11.9, h:0.3, align:'center', fontSize:10, italic:true, color:C.muted, fontFace:F, margin:0});
+        }
+      }
+
       /* ---- slide A: Динаміка ---- */
       // full-width charts need ~11.9" to keep every point's number legible; the compact
       // grid only has ~3.85" per chart, which starts overlapping numbers past ~8 months —
@@ -3531,6 +3571,16 @@ async function generateReport(type, key){
           {text:String(x.linked.length), options:{...cellOpts, align:'center', bold:true}},
         ];
       });
+      const sumSlide = pptx.addSlide();
+      sumSlide.background = {color:C.cream};
+      addSlideTitle(sumSlide, 'Інфоприводи — підсумок', `Події · ${periodCaps}`, bounds.label, {subSize:12});
+      const withPickup = newsworthyInPeriod.length;
+      const linkedTotal = newsworthyInPeriod.reduce((t,x)=>t+x.linked.length, 0);
+      addBigStats(sumSlide, [
+        [bigNum(eventsInPeriod.length), pluralUA(eventsInPeriod.length,'подія','події','подій')+' за період'],
+        [bigNum(withPickup), pluralUA(withPickup,'отримала','отримали','отримали')+' медійний відгук'],
+        [bigNum(linkedTotal), pluralUA(linkedTotal,'матеріал','матеріали','матеріалів')+' про них'],
+      ], 2.8, 80);
       addPagedTable('Інфоприводи', `Події · ${periodCaps}`,
         `${newsworthyInPeriod.length} з ${eventsInPeriod.length} ${pluralUA(eventsInPeriod.length,'події','подій','подій')} отримали медійний відгук за період — ${bounds.label}`,
         header, body, [8.3, 2.0, 1.6]);

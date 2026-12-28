@@ -1196,6 +1196,58 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       await p.close();
     });
     await ctx.close();
+    // =====================================================================
+    group('18. Звіт PowerPoint: підсумкові слайди з великими цифрами');
+    ctx = await newContext(browser);
+    const sumDb = () => {
+      const b = [];
+      const add = (type, n, extra) => { for(let i=0;i<n;i++) b.push({id:type+i, date:'2025-04-10', status:'done', type, channel:'Канал '+(i%2), topic:'Т '+type+i, guest:'', ...(extra||{})}); };
+      add('ефір', 5, {eventId:'подія0'}); add("інтерв'ю", 3); add('стаття', 7); add('подія', 2); add('реклама', 1);
+      const stat = (net, m, extra) => ({id:net+m, network:net, month:m, extra});
+      return JSON.stringify({lastBackupAt:new Date().toISOString(), contacts:[], broadcasts:b,
+        socialNetworks:['Facebook','Instagram'],
+        socialMetrics:{Facebook:['Views','Viewers','Content interactions'], Instagram:['Views','Interactions']},
+        socialStats:[
+          stat('Facebook','2025-01',{'Views':100000,'Viewers':40000,'Content interactions':1000}),
+          stat('Facebook','2025-02',{'Views':300000,'Viewers':50000,'Content interactions':5000}),
+          // місяць без взаємодій не повинен занижувати середній відсоток
+          stat('Facebook','2025-03',{'Views':200000,'Viewers':10000}),
+          stat('Instagram','2025-01',{'Views':10000,'Interactions':700}),
+        ]});
+    };
+    // текст слайда по абзацах одним рядком
+    const slideText = xml => (xml.match(/<a:t>[^<]*<\/a:t>/g) || []).map(t => t.slice(5,-6).replace(/&apos;/g, "'")).join('|').replace(/\u00a0/g, ' ');
+    let sumSlides;
+    await test('«Загальна картина»: усього й розбивка по типах', async () => {
+      const p = await openPage(ctx, url, sumDb());
+      sumSlides = (await reportParts(p)).slides.map(slideText);
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+      const s = sumSlides.find(x => x.includes('Загальна картина'));
+      ['18|медійних матеріалів', '5|ефірів', "3|інтерв'ю", '7|статей', '2|події', '1|рекламна кампанія', '2|унікальні медіа']
+        .forEach(t => assert(s.includes(t), 'немає «' + t + '»: ' + s));
+    });
+    await test('перед слайдами кожної соцмережі — підсумок із середнім Engagement Rate та рівнем', async () => {
+      for(const net of ['Facebook','Instagram']){
+        const i = sumSlides.findIndex(x => x.includes(net + ' — підсумок'));
+        assert(i >= 0, 'немає підсумку ' + net);
+        const first = sumSlides.findIndex(x => x.split('|').includes(net) || x.includes(net + ' — '));
+        eq(i, first, 'підсумок має йти перед іншими слайдами ' + net);
+      }
+      const fb = sumSlides.find(x => x.includes('Facebook — підсумок'));
+      // (1000+5000)/(100000+300000) = 1,5 %
+      ['600 000|переглядів', '100 000|глядачів', '6 000|взаємодій', '1,50%', 'Добре', 'одна людина'].forEach(t => assert(fb.includes(t), 'Facebook: немає «' + t + '»: ' + fb));
+      const ig = sumSlides.find(x => x.includes('Instagram — підсумок'));
+      ['10 000|переглядів', '700|взаємодій', '7,00%', 'Дуже добре'].forEach(t => assert(ig.includes(t), 'Instagram: немає «' + t + '»: ' + ig));
+      assert(!ig.includes('глядачів'), 'в Instagram немає метрики глядачів');
+    });
+    await test('перед таблицею «Інфоприводи» — слайд з великими цифрами', async () => {
+      const i = sumSlides.findIndex(x => x.includes('Інфоприводи — підсумок'));
+      assert(i >= 0, 'немає підсумку інфоприводів');
+      ['2|події за період', '1|отримала медійний відгук', '5|матеріалів про них'].forEach(t => assert(sumSlides[i].includes(t), 'немає «' + t + '»: ' + sumSlides[i]));
+      assert(sumSlides[i+1].includes('Інфоприводи') && sumSlides[i+1].includes('Подія'), 'таблиця має йти одразу після');
+    });
+    await ctx.close();
   } finally {
     await browser.close();
     srv.close();
