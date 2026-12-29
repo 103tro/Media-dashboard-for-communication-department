@@ -1026,7 +1026,7 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       assert(tableSlides.length >= 2, 'таблиця з 15 рядків мала б іти на 2 слайди, а слайдів: ' + tableSlides.length);
       tableSlides.forEach((s, i) => assert(s.includes('Інфоприводи'), `слайд таблиці №${i+1} без заголовка`));
       assert(tableSlides.slice(1).every(s => s.includes('Інфоприводи (продовження)')), 'немає «(продовження)»');
-      tableSlides.forEach((s, i) => assert(s.includes('>Подія</a:t>'), `слайд таблиці №${i+1} без шапки`));
+      tableSlides.forEach((s, i) => assert(s.includes('>Назва</a:t>'), `слайд таблиці №${i+1} без шапки`));
     });
     await test('стандартні кольори → фірмовий стиль: футер, шеврон, лише кольори бригади, без ▲▼', async () => {
       brandParts.slides.slice(1).forEach((s, i) => {
@@ -1254,8 +1254,56 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
     await test('перед таблицею «Інфоприводи» — слайд з великими цифрами', async () => {
       const i = sumSlides.findIndex(x => x.includes('Інфоприводи — підсумок'));
       assert(i >= 0, 'немає підсумку інфоприводів');
-      ['2|події за період', '1|отримала медійний відгук', '5|матеріалів про них'].forEach(t => assert(sumSlides[i].includes(t), 'немає «' + t + '»: ' + sumSlides[i]));
-      assert(sumSlides[i+1].includes('Інфоприводи') && sumSlides[i+1].includes('Подія'), 'таблиця має йти одразу після');
+      ['1|інфопривід', '5|матеріалів про них', '1 подія'].forEach(t => assert(sumSlides[i].includes(t), 'немає «' + t + '»: ' + sumSlides[i]));
+      assert(sumSlides[i+1].includes('Інфоприводи') && sumSlides[i+1].includes('Назва'), 'таблиця має йти одразу після');
+    });
+    await ctx.close();
+    // =====================================================================
+    group('19. Інфоприводи: події, статті, інтерв\'ю та ефіри з медійним відгуком');
+    ctx = await newContext(browser);
+    const newsDb = () => {
+      const r = (id, type, extra) => ({id, date:'2026-05-10', status:'done', type, channel:'Канал '+id, topic:'Тема '+id, ...(extra||{})});
+      return JSON.stringify({contacts:[], lastBackupAt:new Date().toISOString(), broadcasts:[
+        r('ev1','подія'), r('m1','стаття', {eventId:'ev1'}), r('m1r','стаття', {sourceId:'m1'}),
+        r('st','стаття'), r('r1','стаття', {sourceId:'st'}), r('r2','стаття', {sourceId:'r1'}),
+        r('int','інтерв\'ю'), r('r3','стаття', {sourceId:'int'}),
+        r('ef','ефір'), r('r4','стаття', {sourceId:'ef'}),
+        r('lonely','стаття'), r('emptyev','подія'),
+      ]});
+    };
+    const openNews = async () => {
+      const p = await openPage(ctx, url, newsDb());
+      await p.evaluate(() => { overviewYear='all'; setTab('overview'); expandedNewsworthyMonths.add('2026-05'); collapsedPanels.delete('overviewNewsworthyBody'); applyCollapseVisuals(); renderOverview(); });
+      return p;
+    };
+    const newsRows = p => p.evaluate(() => Array.from(document.querySelectorAll('#overviewNewsworthyGroups [data-toggle-event]')).map(el =>
+      [el.dataset.toggleEvent, el.querySelector('.media-badge').textContent.replace(/\s+/g,' ').trim(), el.querySelector('.newsworthy-type').textContent.trim()]).sort());
+    await test('у списку — подія, стаття, інтерв\'ю й ефір; репости рахуються без дублів', async () => {
+      const p = await openNews();
+      eq(await newsRows(p), [
+        ['ef','1 матеріал','ефір'], ['ev1','2 матеріали','подія'], ['int','1 матеріал','інтерв\'ю'], ['st','2 матеріали','стаття'],
+      ]);
+      eq(await cardValue(p, 'Інфоприводів'), '4');
+      const sub = (await p.textContent('#overviewNewsworthySub')).replace(/\s+/g,' ');
+      ['4 інфоприводи', '1 ефір', "1 інтерв'ю", '1 стаття', '1 подія'].forEach(t => assert(sub.includes(t), 'немає «'+t+'»: '+sub));
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('вивантаження в Excel містить статтю з репостами', async () => {
+      const p = await openNews();
+      const rows = await p.evaluate(() => { let out; window.exportRowsExcel = r => { out = r; }; exportNewsworthyExcel(new Set(['st','ev1','lonely']), 'x'); return out; });
+      eq(rows.map(r => [r['Назва'], r['Тип'], r['Кількість матеріалів']]).sort(), [['Тема ev1','подія',2], ['Тема st','стаття',2]]);
+      await p.close();
+    });
+    await test('прив\'язали репост у формі — Огляд оновився одразу', async () => {
+      const p = await openNews();
+      await p.evaluate(() => openBroadcastModal('lonely'));
+      await p.fill('#f_addArticleSearch', 'Тема r4');
+      await p.locator('#f_addArticleAutocomplete .multi-name-option').first().click();
+      await p.waitForFunction(() => DB.broadcasts.find(b => b.id==='r4').sourceId === 'lonely');
+      const ids = (await newsRows(p)).map(x => x[0]);
+      assert(ids.includes('lonely') && !ids.includes('ef'), 'список не оновився: ' + ids);
+      await p.close();
     });
     await ctx.close();
   } finally {

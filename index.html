@@ -3565,42 +3565,42 @@ async function generateReport(type, key){
     });
   }
 
-  /* ---------- Slide: Інфоприводи — events that got media pickup within the period ---------- */
+  /* ---------- Slide: Інфоприводи — records that got media pickup, dated within the period ---------- */
   {
-    const eventsInPeriod = DB.broadcasts.filter(b=>b.type==='подія' && b.date && b.date>=bounds.start && b.date<=bounds.end);
-    const newsworthyInPeriod = eventsInPeriod
-      .map(ev=>({ev, linked: DB.broadcasts.filter(b=>b.eventId===ev.id)}))
-      .filter(x=>x.linked.length>0);
+    const newsworthyInPeriod = newsworthyItems().filter(x=>x.ev.date && x.ev.date>=bounds.start && x.ev.date<=bounds.end);
     if(newsworthyInPeriod.length){
       const sorted = newsworthyInPeriod.slice().sort((a,b)=>b.linked.length-a.linked.length);
       const headOpts = {bold:true, color:C.white, fill:{color:C.dark}, fontFace:F, fontSize:11, valign:'middle'};
       const header = [
-        {text:'Подія', options:{...headOpts, align:'left'}},
+        {text:'Назва', options:{...headOpts, align:'left'}},
+        {text:'Тип', options:{...headOpts, align:'center'}},
         {text:'Дата', options:{...headOpts, align:'center'}},
-        {text:'Ефірів', options:{...headOpts, align:'center'}},
+        {text:'Матеріалів', options:{...headOpts, align:'center'}},
       ];
       const cellOpts = {color:C.text, fontFace:F, fontSize:11, valign:'middle', border:{type:'solid', color:C.border, pt:0.5}};
       const body = sorted.map(x=>{
         const name = x.ev.topic || x.ev.channel || 'Без назви';
         return [
           {text:name, options:{...cellOpts, align:'left'}},
+          {text:newsworthyTypeName(x.ev.type), options:{...cellOpts, align:'center', color:C.muted}},
           {text:fmtDate(x.ev.date), options:{...cellOpts, align:'center', color:C.muted}},
           {text:String(x.linked.length), options:{...cellOpts, align:'center', bold:true}},
         ];
       });
+      const count = newsworthyInPeriod.length;
+      const countWord = pluralUA(count,'інфопривід','інфоприводи','інфоприводів');
+      const linkedTotal = newsworthyInPeriod.reduce((t,x)=>t+x.linked.length, 0);
       const sumSlide = pptx.addSlide();
       sumSlide.background = {color:C.cream};
-      addSlideTitle(sumSlide, 'Інфоприводи — підсумок', `Події · ${periodCaps}`, bounds.label, {subSize:12});
-      const withPickup = newsworthyInPeriod.length;
-      const linkedTotal = newsworthyInPeriod.reduce((t,x)=>t+x.linked.length, 0);
+      addSlideTitle(sumSlide, 'Інфоприводи — підсумок', `Медійний відгук · ${periodCaps}`,
+        `${bounds.label}: ${newsworthyBreakdown(newsworthyInPeriod)}`, {subSize:12});
       addBigStats(sumSlide, [
-        [bigNum(eventsInPeriod.length), pluralUA(eventsInPeriod.length,'подія','події','подій')+' за період'],
-        [bigNum(withPickup), pluralUA(withPickup,'отримала','отримали','отримали')+' медійний відгук'],
+        [bigNum(count), countWord],
         [bigNum(linkedTotal), pluralUA(linkedTotal,'матеріал','матеріали','матеріалів')+' про них'],
       ], 2.8, 80);
-      addPagedTable('Інфоприводи', `Події · ${periodCaps}`,
-        `${newsworthyInPeriod.length} з ${eventsInPeriod.length} ${pluralUA(eventsInPeriod.length,'події','подій','подій')} отримали медійний відгук за період — ${bounds.label}`,
-        header, body, [8.3, 2.0, 1.6]);
+      addPagedTable('Інфоприводи', `Медійний відгук · ${periodCaps}`,
+        `${count} ${countWord} за період — ${bounds.label}`,
+        header, body, [6.9, 1.6, 1.8, 1.6]);
     }
   }
 
@@ -4469,8 +4469,7 @@ function renderOverview(){
   const scopeCount = typeKey => doneScope.filter(x=>x.type===typeKey).length;
   const efirScope = scopeCount('ефір'), interviewScope = scopeCount("інтерв'ю"), articleScope = scopeCount('стаття');
   const podiiScope = scopeCount('подія'), adScope = scopeCount('реклама');
-  const eventsScope = b.filter(x=>x.type==='подія' && inYear(x));
-  const newsworthyScope = eventsScope.filter(ev=>b.some(x=>x.eventId===ev.id)).length;
+  const newsworthyScope = newsworthyItems().filter(x=>inYear(x.ev));
 
   // lists below the monthly chart follow the type chips; their subtitle says which types are counted
   // (e.g. "Інтерв'ю, 2026 рік, ..."), and stays as before while every type is on
@@ -4525,7 +4524,7 @@ function renderOverview(){
     ${statCard('Унікальних каналів', new Set(doneScope.map(x=>x.channel).filter(Boolean)).size, 'охоплено медіа', 'speakerUnitChannelPanel')}
     ${statCard('Унікальних спікерів', new Set(doneScope.flatMap(x=>(x.guest||'').split(',').map(s=>s.trim()).filter(Boolean))).size, 'різних людей', 'speakerUnitChannelPanel')}
     ${statCard('Підрозділів', Object.keys(unitCounts).length, 'залучено', 'speakerUnitChannelPanel')}
-    ${statCard('Інфоприводів', newsworthyScope, `з ${eventsScope.length} ${pluralUA(eventsScope.length,'подія','події','подій')}`, 'newsworthyPanel', 'overviewNewsworthyBody')}
+    ${statCard('Інфоприводів', newsworthyScope.length, newsworthyBreakdown(newsworthyScope) || 'ще немає відгуків', 'newsworthyPanel', 'overviewNewsworthyBody')}
     ${statCard('Рекламних кампаній', adScope, overviewYear==='all' ? 'за весь час' : overviewYear, 'adCampaignsPanel', 'overviewAdCampaignsBody')}
   `;
   document.querySelectorAll('#statCards [data-scroll-target]').forEach(el=>{
@@ -4610,11 +4609,47 @@ function renderOverview(){
   renderOverviewNewsworthy();
   renderOverviewAdCampaigns();
 }
+/* Інфоприводи: подія з прив'язаними матеріалами, а також стаття / інтерв'ю / ефір з репостами.
+   Один відгук рахується один раз: запис, прив'язаний до події (сам чи його репости), входить
+   у цю подію, а репост репосту — у першоджерело. */
+function newsworthyItems(){
+  const byId = new Map(DB.broadcasts.map(b=>[b.id, b]));
+  const linkedToEvent = x => { const ev = x.eventId && byId.get(x.eventId); return !!ev && ev.type==='подія' && ev!==x; };
+  const reposts = new Map(), eventMaterials = new Map();
+  const push = (map, key, val)=>{ if(!map.has(key)) map.set(key, []); map.get(key).push(val); };
+  DB.broadcasts.forEach(x=>{
+    if(linkedToEvent(x)) push(eventMaterials, x.eventId, x);
+    if(x.type==='стаття' && x.sourceId && byId.has(x.sourceId)) push(reposts, x.sourceId, x);
+  });
+  const items = [];
+  DB.broadcasts.forEach(root=>{
+    const isEvent = root.type==='подія';
+    if(!isEvent && (!SOURCE_TYPES.has(root.type) || linkedToEvent(root) || (root.type==='стаття' && byId.has(root.sourceId)))) return;
+    const seen = new Set([root.id]), linked = [];
+    const queue = isEvent ? (eventMaterials.get(root.id)||[]).slice() : (reposts.get(root.id)||[]).filter(x=>!linkedToEvent(x));
+    while(queue.length){
+      const x = queue.shift();
+      if(seen.has(x.id)) continue;
+      seen.add(x.id); linked.push(x);
+      (reposts.get(x.id)||[]).forEach(c=>{ if(!linkedToEvent(c) || (isEvent && c.eventId===root.id)) queue.push(c); });
+    }
+    if(linked.length) items.push({ev:root, linked});
+  });
+  return items;
+}
+const newsworthyTypeName = type => (RECORD_TYPES.find(t=>t.key===type)||{forms:[type]}).forms[0];
+// «2 події, 1 стаття» — склад списку інфоприводів по типах
+function newsworthyBreakdown(items){
+  return ['подія','стаття',"інтерв'ю",'ефір'].map(key=>{
+    const n = items.filter(x=>x.ev.type===key).length;
+    const forms = n && RECORD_TYPES.find(t=>t.key===key).forms;
+    return n ? `${n} ${pluralUA(n, ...forms)}` : '';
+  }).filter(Boolean).join(', ');
+}
 function renderOverviewNewsworthy(){
-  const allEvents = DB.broadcasts.filter(b=>b.type==='подія' && (overviewYear==='all' || (b.date && b.date.slice(0,4)===overviewYear)));
-  const events = allEvents.map(ev=>({ev, linked: DB.broadcasts.filter(b=>b.eventId===ev.id)})).filter(x=>x.linked.length>0);
+  const events = newsworthyItems().filter(x=>overviewYear==='all' || (x.ev.date && x.ev.date.slice(0,4)===overviewYear));
   document.getElementById('overviewNewsworthySub').textContent =
-    `${events.length} ${pluralUA(events.length,'інфопривід','інфоприводи','інфоприводів')} із ${allEvents.length} ${pluralUA(allEvents.length,'подія','події','подій')}`;
+    `${events.length} ${pluralUA(events.length,'інфопривід','інфоприводи','інфоприводів')}${events.length ? `: ${newsworthyBreakdown(events)}` : ''}`;
 
   const groups = new Map();
   events.forEach(x=>{
@@ -4857,21 +4892,21 @@ function exportBroadcastsExcel(ids, filenamePrefix){
   exportRowsExcel(rows, filenamePrefix, 'Список', [{wch:12},{wch:22},{wch:42},{wch:30},{wch:20},{wch:20},{wch:12},{wch:8},{wch:30},{wch:30},{wch:30}]);
 }
 function exportNewsworthyExcel(ids, filenamePrefix){
-  const list = DB.broadcasts.filter(x=>x.type==='подія' && ids.has(x.id))
-    .map(ev=>({ev, linked: DB.broadcasts.filter(b=>b.eventId===ev.id)}))
+  const list = newsworthyItems().filter(x=>ids.has(x.ev.id))
     .sort((a,b)=>(b.ev.date||'0000-00-00').localeCompare(a.ev.date||'0000-00-00'));
   const rows = list.map(({ev, linked})=>{
     const sortedLinked = linked.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||''));
     return {
       'Дата': fmtDate(ev.date),
-      'Подія': ev.topic || ev.channel || '',
-      "Кількість ефірів": linked.length,
+      'Тип': newsworthyTypeName(ev.type),
+      'Назва': ev.topic || ev.channel || '',
+      'Кількість матеріалів': linked.length,
       'Канали': Array.from(new Set(sortedLinked.map(b=>b.channel).filter(Boolean))).join(', '),
-      'Деталі ефірів': sortedLinked.map(b=>`${fmtDate(b.date)} — ${b.channel||'—'}${b.topic?` — ${b.topic}`:''}`).join('; '),
+      'Деталі матеріалів': sortedLinked.map(b=>`${fmtDate(b.date)} — ${b.channel||'—'}${b.topic?` — ${b.topic}`:''}`).join('; '),
       'Примітка': ev.note||'',
     };
   });
-  exportRowsExcel(rows, filenamePrefix, 'Інфоприводи', [{wch:12},{wch:36},{wch:14},{wch:30},{wch:70},{wch:30}]);
+  exportRowsExcel(rows, filenamePrefix, 'Інфоприводи', [{wch:12},{wch:12},{wch:36},{wch:20},{wch:30},{wch:70},{wch:30}]);
 }
 function exportRowsAsCsv(rows, filenamePrefix){
   if(!rows.length){ showToast('Немає що експортувати'); return; }
@@ -6253,8 +6288,9 @@ function newsworthyRowHtml(ev, linked){
       <input type="checkbox" class="newsworthy-select" data-select-id="${attr(ev.id)}" ${selectedNewsworthyIds.has(ev.id)?'checked':''}>
       <svg class="chevron" style="width:16px; height:16px; flex:none; transform:rotate(${expanded?'0':'-90'}deg); transition:transform .15s;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>
       <div style="flex:1; font-weight:400;">${esc(ev.topic || ev.channel || 'Без назви')}${ev.topic && ev.channel ? ` <span style="font-weight:400; color:var(--ink-faint);">(${esc(ev.channel)})</span>` : ''}</div>
+      <div class="newsworthy-type" style="color:var(--ink-faint); font-size:12.5px;">${esc(newsworthyTypeName(ev.type))}</div>
       <div style="color:var(--ink-faint); font-size:12.5px;">${fmtDate(ev.date)}</div>
-      <span class="media-badge">${linked.length} ${pluralUA(linked.length, 'ефір','ефіри','ефірів')}</span>
+      <span class="media-badge">${linked.length} ${pluralUA(linked.length, 'матеріал','матеріали','матеріалів')}</span>
     </div>
     ${expanded ? `<div style="margin:10px 0 0 26px; display:flex; flex-direction:column; gap:10px;">
       ${eventDailyChartSvg(ev, linked)}
@@ -7735,7 +7771,7 @@ function renderLinkedArticlesList(){
       if(b) b.sourceId = null;
       await saveDB(true);
       renderLinkedArticlesList();
-      renderBroadcasts();
+      renderBroadcasts(); renderOverview();
     });
   });
 }
@@ -7809,7 +7845,7 @@ function wireAddArticlePicker(){
   wireAddLinkedPicker('f_addArticleSearch', 'f_addArticleAutocomplete',
     ()=>articleCandidates(editingBroadcastId),
     b=>{ b.sourceId = editingBroadcastId; },
-    ()=>{ renderLinkedArticlesList(); renderBroadcasts(); });
+    ()=>{ renderLinkedArticlesList(); renderBroadcasts(); renderOverview(); });
 }
 // пошук запису й миттєве прив'язування до того, що зараз редагується (пов'язані ефіри події,
 // пов'язані статті ефіру/інтерв'ю/статті)
