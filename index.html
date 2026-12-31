@@ -1953,28 +1953,24 @@ function channelGroupOf(raw){
   return g || raw.trim();
 }
 
-// статті ділимо на три частини, що в сумі дають усі: канал із групи «Агрегатори» (навіть якщо вказано
-// першоджерело) → агрегатор; інакше з першоджерелом (sourceId) → передрук; решта → оригінальна
+// статті: з інфоприводів (прив'язані до нього чи самі ним є) та окремі — у сумі всі; агрегатори (канали
+// з групи «Агрегатори») — «з них», вони бувають в обох частинах
 const AGGREGATOR_GROUP = 'агрегатори';
-const ARTICLE_KINDS = [
-  {key:'original',   forms:['оригінальна','оригінальні','оригінальних'], slideForms:['оригінальна стаття','оригінальні статті','оригінальних статей']},
-  {key:'repost',     forms:['передрук','передруки','передруків']},
-  {key:'aggregator', forms:['на агрегаторах','на агрегаторах','на агрегаторах']},
-];
+const ARTICLE_SOURCE_PHRASES = [['подія','про події'], ["інтерв'ю","після інтерв'ю"], ['ефір','після ефірів'], ['стаття','з резонансних статей']];
 function articleBreakdown(list){
-  const res = {total:0, original:0, repost:0, aggregator:0};
+  const rootOf = new Map(); // id статті → її інфопривід
+  newsworthyItems().forEach(({ev, linked})=>[ev, ...linked].forEach(x=>rootOf.set(x.id, ev)));
+  const res = {total:0, linked:0, standalone:0, aggregator:0, byType:{}};
   list.forEach(x=>{
     if(x.type!=='стаття') return;
     res.total++;
     if(normalizeChannelKey(channelGroupOf(x.channel))===AGGREGATOR_GROUP) res.aggregator++;
-    else if(x.sourceId) res.repost++;
-    else res.original++;
+    const root = rootOf.get(x.id);
+    if(!root){ res.standalone++; return; }
+    res.linked++;
+    res.byType[root.type] = (res.byType[root.type]||0)+1;
   });
   return res;
-}
-// «3 оригінальні · 2 передруки · 2 на агрегаторах»
-function articleBreakdownText(b){
-  return ARTICLE_KINDS.map(k=>`${b[k.key]} ${pluralUA(b[k.key], ...k.forms)}`).join(' · ');
 }
 
 function migrate(db){
@@ -3092,14 +3088,21 @@ async function generateReport(type, key){
       {x:0.7, y:6.55, w:11.9, h:0.4, fontSize:13, color:changeColor, bold:true, fontFace:F, align:'center'});
   }
 
-  /* ---------- Slide: статті — оригінальні, передруки, агрегатори ---------- */
+  /* ---------- Slide: статті — з інфоприводів та окремі ---------- */
   const articles = articleBreakdown(doneInPeriod);
   if(articles.total){
     const artSlide = pptx.addSlide();
     artSlide.background = {color:C.cream};
     addSlideTitle(artSlide, 'Статті — підсумок', `Медіа-активність · ${periodCaps}`,
       `${bounds.label}: ${articles.total} ${pluralUA(articles.total,'стаття','статті','статей')}`);
-    addBigStats(artSlide, ARTICLE_KINDS.map(k=>[bigNum(articles[k.key]), pluralUA(articles[k.key], ...(k.slideForms||k.forms))]), 2.8, 80);
+    addBigStats(artSlide, [
+      [bigNum(articles.linked), `${pluralUA(articles.linked,'стаття','статті','статей')} з інфоприводів`],
+      [bigNum(articles.standalone), pluralUA(articles.standalone,'окрема стаття','окремі статті','окремих статей')],
+    ], 2.4, 80);
+    const lineOpts = {x:0.7, w:11.9, h:0.4, align:'center', fontFace:F, margin:0};
+    const sources = ARTICLE_SOURCE_PHRASES.filter(([k])=>articles.byType[k]).map(([k,phrase])=>`${articles.byType[k]} ${phrase}`).join(' · ');
+    if(sources) artSlide.addText(sources, {...lineOpts, y:4.6, fontSize:16, color:C.text});
+    if(articles.aggregator) artSlide.addText(`з усіх ${articles.total} на агрегаторах: ${articles.aggregator}`, {...lineOpts, y:5.4, fontSize:14, color:C.muted});
   }
 
   /* ---------- Slide 3: monthly dynamics (native chart) ---------- */
@@ -4465,6 +4468,10 @@ function toggleOverviewType(key){
   }
   renderOverview();
 }
+function articleCardSub(a){
+  return `${a.linked} з інфоприводів · ${a.standalone} ${pluralUA(a.standalone,'окрема','окремі','окремих')}`
+    + (a.aggregator ? `<br>з них на агрегаторах: ${a.aggregator}` : '');
+}
 function renderOverview(){
   const b = DB.broadcasts;
   const done = b.filter(x=>x.status==='done');
@@ -4551,7 +4558,7 @@ function renderOverview(){
     ${statCard('Записів', recordsScope.length, `${recordsScope.filter(x=>x.status==='done').length} вийшло · ${recordsScope.filter(x=>x.status==='plan').length} заплановано`, 'monthlyActivityPanel')}
     ${statCard('Ефірів', efirScope, overviewYear==='all' ? 'за весь час' : overviewYear)}
     ${statCard("Інтерв'ю", interviewScope, overviewYear==='all' ? 'за весь час' : overviewYear)}
-    ${statCard('Статей', articleScope, articleScope ? articleBreakdownText(articleBreakdown(doneScope)) : (overviewYear==='all' ? 'за весь час' : overviewYear))}
+    ${statCard('Статей', articleScope, articleScope ? articleCardSub(articleBreakdown(doneScope)) : (overviewYear==='all' ? 'за весь час' : overviewYear))}
     ${statCard('Подій', podiiScope, overviewYear==='all' ? 'за весь час' : overviewYear)}
     ${statCard('Цього місяця', done.filter(x=>monthKey(x.date)===curMonthKey).length, monthLabel(curMonthKey))}
     ${statCard('Заплановано', plan.length, 'у роботі, очікують')}

@@ -1308,45 +1308,45 @@ const reportParts = async (p, year='2025') => {
     });
     await ctx.close();
     // =====================================================================
-    group('20. Статті: оригінальні, передруки, агрегатори');
+    group('20. Статті: з інфоприводів, окремі, агрегатори');
     ctx = await newContext(browser);
     const artDb = () => {
       const r = (id, type, extra) => ({id, date:'2026-05-10', status:'done', type, channel:'Канал '+id, topic:'Тема '+id, ...(extra||{})});
       return JSON.stringify({contacts:[], lastBackupAt:new Date().toISOString(), channelGroups:{'агрегатор а':'Агрегатори', 'агрегатор б':'агрегатори'}, broadcasts:[
-        r('int','інтерв\'ю'),
-        r('o1','стаття'), r('o2','стаття'), r('o3','стаття'),
-        r('p1','стаття', {sourceId:'int'}), r('p2','стаття', {sourceId:'o1'}),
-        // агрегатор лишається агрегатором, навіть якщо в нього вказано першоджерело
-        r('a1','стаття', {channel:'Агрегатор А', sourceId:'o1'}), r('a2','стаття', {channel:'Агрегатор Б'}),
+        r('ev','подія'), r('m1','стаття', {eventId:'ev'}), r('m2','стаття', {eventId:'ev'}),
+        r('a1','стаття', {eventId:'ev', channel:'Агрегатор А'}),
+        r('int','інтерв\'ю'), r('p1','стаття', {sourceId:'int'}),
+        r('st','стаття'), r('r1','стаття', {sourceId:'st'}),
+        r('o1','стаття'), r('a2','стаття', {channel:'Агрегатор Б'}),
         r('plan','стаття', {status:'plan'}), r('old','стаття', {date:'2025-05-10'}),
       ]});
     };
-    const articleCardText = p => p.evaluate(() => Array.from(document.querySelectorAll('#statCards > *')).find(el => el.textContent.includes('Статей')).textContent.replace(/\s+/g,' '));
-    await test('на Огляді під «Статей» — розбивка за обраний рік', async () => {
+    const articleCardText = p => p.evaluate(() => Array.from(document.querySelectorAll('#statCards .stat-card')).find(el => el.querySelector('.stat-label').textContent.trim() === 'Статей').querySelector('.stat-sub').innerText.replace(/\s+/g,' '));
+    await test('на Огляді під «Статей» — з інфоприводів, окремі й агрегатори за обраний рік', async () => {
       const p = await openPage(ctx, url, artDb());
       await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
-      eq(await cardValue(p, 'Статей'), '7');
-      const t = await articleCardText(p);
-      assert(t.includes('3 оригінальні · 2 передруки · 2 на агрегаторах'), t);
+      eq(await cardValue(p, 'Статей'), '8');
+      eq(await articleCardText(p), '6 з інфоприводів · 2 окремі з них на агрегаторах: 2');
       eq(p.errors, [], 'помилки на сторінці');
       await p.close();
     });
-    await test('призначили каналу групу «Агрегатори» у формі — розбивка змінилась сама', async () => {
+    await test('призначили каналу групу «Агрегатори» у формі — цифра змінилась сама', async () => {
       const p = await openPage(ctx, url, artDb());
-      await p.evaluate(() => { overviewYear='2026'; openBroadcastModal('o2'); });
+      await p.evaluate(() => { overviewYear='2026'; openBroadcastModal('o1'); });
       await p.fill('#f_channelGroup', 'Агрегатори');
       await p.evaluate(() => saveBroadcast());
-      await p.waitForFunction(() => channelGroupOf('Канал o2').toLowerCase() === 'агрегатори');
+      await p.waitForFunction(() => channelGroupOf('Канал o1').toLowerCase() === 'агрегатори');
       const t = await articleCardText(p);
-      assert(t.includes('2 оригінальні · 2 передруки · 3 на агрегаторах'), t);
+      assert(t.includes('з них на агрегаторах: 3'), t);
       await p.close();
     });
     await test('у звіті — слайд «Статті — підсумок» з тими самими цифрами', async () => {
       const p = await openPage(ctx, url, artDb());
-      const slides = (await reportParts(p, '2026')).slides.map(x => (x.match(/<a:t>[^<]*<\/a:t>/g) || []).map(t => t.slice(5,-6)).join('|').replace(/\u00a0/g, ' '));
+      const slides = (await reportParts(p, '2026')).slides.map(x => (x.match(/<a:t>[^<]*<\/a:t>/g) || []).map(t => t.slice(5,-6).replace(/&apos;/g, "'")).join('|').replace(/\u00a0/g, ' '));
       const s = slides.find(x => x.includes('Статті — підсумок'));
       assert(s, 'немає слайда');
-      ['7 статей', '3|оригінальні статті', '2|передруки', '2|на агрегаторах'].forEach(t => assert(s.includes(t), 'немає «' + t + '»: ' + s));
+      ['8 статей', '6|статей з інфоприводів', '2|окремі статті', "3 про події · 1 після інтерв'ю · 2 з резонансних статей", 'з усіх 8 на агрегаторах: 2']
+        .forEach(t => assert(s.includes(t), 'немає «' + t + '»: ' + s));
       eq(p.errors, [], 'помилки на сторінці');
       await p.close();
     });
