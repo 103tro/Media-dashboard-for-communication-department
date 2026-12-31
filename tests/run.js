@@ -84,6 +84,24 @@ const EMPTY_DB = () => ({broadcasts:[], contacts:[]});
 const HOSTILE = '"><img src=x onerror=window.__pwned=1><script>window.__pwned=1</script>';
 const HOSTILE_LINK = 'javascript:window.__pwned=1';
 
+const cardValue = (p, label) => p.evaluate(l => {
+  const c = Array.from(document.querySelectorAll('#statCards .stat-card')).find(el => el.querySelector('.stat-label').textContent.trim() === l);
+  return c ? c.querySelector('.stat-value').textContent.trim() : null;
+}, label);
+const reportParts = async (p, year='2025') => {
+  const dls = []; p.on('download', d => dls.push(d));
+  await p.evaluate(y => generateReport('year', y), year);
+  for(let i=0; i<300 && !dls.some(d => /\.pptx$/.test(d.suggestedFilename())); i++) await p.waitForTimeout(100);
+  const dl = dls.find(d => /\.pptx$/.test(d.suggestedFilename()));
+  assert(dl, 'звіт не завантажився');
+  const file = path.join(require('os').tmpdir(), 'brand-report-' + Date.now() + '.pptx');
+  await dl.saveAs(file);
+  const out = require('child_process').execFileSync('python3', ['-I', '-c',
+    'import sys,zipfile,json,re\nz=zipfile.ZipFile(sys.argv[1])\nn=lambda p:int(re.search(r"(\\d+)\\.xml$",p).group(1))\nget=lambda pre:[z.read(x).decode("utf-8","ignore") for x in sorted([x for x in z.namelist() if re.match(pre+r"\\d+\\.xml$",x)],key=n)]\nsys.stdout.write(json.dumps({"slides":get("ppt/slides/slide"),"charts":get("ppt/charts/chart")}))', file], {maxBuffer: 64*1024*1024}).toString('utf8');
+  fs.unlinkSync(file);
+  return JSON.parse(out);
+};
+
 (async () => {
   const {srv, url} = await startServer();
   const browser = await chromium.launch();
@@ -654,10 +672,6 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       mk('s1','стаття'), mk('s2','стаття','2026-04-10'), mk('s3','стаття','2026-04-11'),
       mk('p1','подія'),
     ]});
-    const cardValue = (p, label) => p.evaluate(l => {
-      const c = Array.from(document.querySelectorAll('#statCards .stat-card')).find(el => el.querySelector('.stat-label').textContent.trim() === l);
-      return c ? c.querySelector('.stat-value').textContent.trim() : null;
-    }, label);
     await test('у формі п\'ять типів у правильному порядку', async () => {
       const p = await openPage(ctx, url, typesDb());
       await p.evaluate(() => openBroadcastModal());
@@ -984,19 +998,6 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       return JSON.stringify({lastBackupAt:new Date().toISOString(), contacts:[{id:'c1', name:'Ж', region:'Київ'}], broadcasts:b,
         enemyMentions:[{id:'e1', date:'2025-02-03', channel:'В1'}, {id:'e2', date:'2025-10-09', channel:'В2'}], settings});
     };
-    const reportParts = async (p) => {
-      const dls = []; p.on('download', d => dls.push(d));
-      await p.evaluate(() => generateReport('year', '2025'));
-      for(let i=0; i<300 && !dls.some(d => /\.pptx$/.test(d.suggestedFilename())); i++) await p.waitForTimeout(100);
-      const dl = dls.find(d => /\.pptx$/.test(d.suggestedFilename()));
-      assert(dl, 'звіт не завантажився');
-      const file = path.join(require('os').tmpdir(), 'brand-report-' + Date.now() + '.pptx');
-      await dl.saveAs(file);
-      const out = require('child_process').execFileSync('python3', ['-I', '-c',
-        'import sys,zipfile,json,re\nz=zipfile.ZipFile(sys.argv[1])\nn=lambda p:int(re.search(r"(\\d+)\\.xml$",p).group(1))\nget=lambda pre:[z.read(x).decode("utf-8","ignore") for x in sorted([x for x in z.namelist() if re.match(pre+r"\\d+\\.xml$",x)],key=n)]\nsys.stdout.write(json.dumps({"slides":get("ppt/slides/slide"),"charts":get("ppt/charts/chart")}))', file], {maxBuffer: 64*1024*1024}).toString('utf8');
-      fs.unlinkSync(file);
-      return JSON.parse(out);
-    };
     const ptCount = xml => +(xml.match(/<c:cat>[\s\S]*?<c:ptCount val="(\d+)"/) || [])[1];
     let brandParts;
     await test('ворожі згадки й «Динаміка по місяцях»: показано всі 12 місяців, з нулями', async () => {
@@ -1303,6 +1304,50 @@ const HOSTILE_LINK = 'javascript:window.__pwned=1';
       await p.waitForFunction(() => DB.broadcasts.find(b => b.id==='r4').sourceId === 'lonely');
       const ids = (await newsRows(p)).map(x => x[0]);
       assert(ids.includes('lonely') && !ids.includes('ef'), 'список не оновився: ' + ids);
+      await p.close();
+    });
+    await ctx.close();
+    // =====================================================================
+    group('20. Статті: з інфоприводів, окремі, агрегатори');
+    ctx = await newContext(browser);
+    const artDb = () => {
+      const r = (id, type, extra) => ({id, date:'2026-05-10', status:'done', type, channel:'Канал '+id, topic:'Тема '+id, ...(extra||{})});
+      return JSON.stringify({contacts:[], lastBackupAt:new Date().toISOString(), channelGroups:{'агрегатор а':'Агрегатори', 'агрегатор б':'агрегатори'}, broadcasts:[
+        r('ev','подія'), r('m1','стаття', {eventId:'ev'}), r('m2','стаття', {eventId:'ev'}),
+        r('a1','стаття', {eventId:'ev', channel:'Агрегатор А'}),
+        r('int','інтерв\'ю'), r('p1','стаття', {sourceId:'int'}),
+        r('st','стаття'), r('r1','стаття', {sourceId:'st'}),
+        r('o1','стаття'), r('a2','стаття', {channel:'Агрегатор Б'}),
+        r('plan','стаття', {status:'plan'}), r('old','стаття', {date:'2025-05-10'}),
+      ]});
+    };
+    const articleCardText = p => p.evaluate(() => Array.from(document.querySelectorAll('#statCards .stat-card')).find(el => el.querySelector('.stat-label').textContent.trim() === 'Статей').querySelector('.stat-sub').innerText.replace(/\s+/g,' '));
+    await test('на Огляді під «Статей» — з інфоприводів, окремі й агрегатори за обраний рік', async () => {
+      const p = await openPage(ctx, url, artDb());
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
+      eq(await cardValue(p, 'Статей'), '8');
+      eq(await articleCardText(p), '6 з інфоприводів · 2 окремі з них на агрегаторах: 2');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('призначили каналу групу «Агрегатори» у формі — цифра змінилась сама', async () => {
+      const p = await openPage(ctx, url, artDb());
+      await p.evaluate(() => { overviewYear='2026'; openBroadcastModal('o1'); });
+      await p.fill('#f_channelGroup', 'Агрегатори');
+      await p.evaluate(() => saveBroadcast());
+      await p.waitForFunction(() => channelGroupOf('Канал o1').toLowerCase() === 'агрегатори');
+      const t = await articleCardText(p);
+      assert(t.includes('з них на агрегаторах: 3'), t);
+      await p.close();
+    });
+    await test('у звіті — слайд «Статті — підсумок» з тими самими цифрами', async () => {
+      const p = await openPage(ctx, url, artDb());
+      const slides = (await reportParts(p, '2026')).slides.map(x => (x.match(/<a:t>[^<]*<\/a:t>/g) || []).map(t => t.slice(5,-6).replace(/&apos;/g, "'")).join('|').replace(/\u00a0/g, ' '));
+      const s = slides.find(x => x.includes('Статті — підсумок'));
+      assert(s, 'немає слайда');
+      ['8 статей', '6|статей з інфоприводів', '2|окремі статті', "3 про події · 1 після інтерв'ю · 2 з резонансних статей", 'з усіх 8 на агрегаторах: 2']
+        .forEach(t => assert(s.includes(t), 'немає «' + t + '»: ' + s));
+      eq(p.errors, [], 'помилки на сторінці');
       await p.close();
     });
     await ctx.close();
