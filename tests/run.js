@@ -1436,6 +1436,34 @@ const reportParts = async (p, year='2025') => {
       await p.close();
     });
     await ctx.close();
+    // =====================================================================
+    group('23. Заплановане не прив\'язане до року');
+    ctx = await newContext(browser);
+    const planDb = () => {
+      const r = (id, type, date, status) => ({id, date, status, type, channel:'Канал '+id, topic:'Тема '+id});
+      return JSON.stringify({contacts:[], lastBackupAt:new Date().toISOString(), broadcasts:[
+        r('done25','ефір','2025-05-10','done'), r('plan25','ефір','2025-06-10','plan'), r('ad25','реклама','2025-07-10','plan'),
+      ]});
+    };
+    await test('список: поточний рік є у фільтрі, а заплановане видно в будь-якому обраному році', async () => {
+      const p = await openPage(ctx, url, planDb());
+      await p.evaluate(() => setTab('broadcasts'));
+      const year = await p.evaluate(() => todayISO().slice(0,4));
+      await p.selectOption('#filterYear', year);
+      eq(await p.evaluate(() => Array.from(document.querySelectorAll('#broadcastGroups tr[data-id]')).map(el => el.dataset.id).sort()), ['ad25','plan25']);
+      await p.selectOption('#filterYear', '2025');
+      eq(await p.locator('#broadcastGroups tr[data-id]').count(), 3);
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('Огляд: торішні заплановані є в картці «Записів» і в рекламних кампаніях', async () => {
+      const p = await openPage(ctx, url, planDb());
+      await p.evaluate(() => { overviewYear = todayISO().slice(0,4); setTab('overview'); });
+      eq(await cardValue(p, 'Записів'), '2');
+      eq(await p.locator('#overviewAdCampaignsBody .adcampaign-select[data-select-id="ad25"]').count(), 1);
+      await p.close();
+    });
+    await ctx.close();
   } finally {
     await browser.close();
     srv.close();

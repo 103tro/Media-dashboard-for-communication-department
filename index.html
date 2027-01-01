@@ -4498,7 +4498,7 @@ function renderOverview(){
 
   const inYear = x => overviewYear==='all' || (x.date && x.date.slice(0,4)===overviewYear);
   const doneScope = done.filter(inYear);
-  const recordsScope = b.filter(inYear);
+  const recordsScope = b.filter(x=>x.status==='plan' || inYear(x)); // заплановане — поза роками
   const periodLabel = overviewYear==='all' ? 'за весь час' : `за ${overviewYear} рік`;
 
   // the type chips: which record types the charts AND the Спікери/Підрозділи/Канали lists count
@@ -4789,7 +4789,7 @@ function adCampaignRowHtml(x){
   </div>`;
 }
 function renderOverviewAdCampaigns(){
-  const campaigns = DB.broadcasts.filter(x=>x.type==='реклама' && (overviewYear==='all' || (x.date && x.date.slice(0,4)===overviewYear)));
+  const campaigns = DB.broadcasts.filter(x=>x.type==='реклама' && (overviewYear==='all' || x.status==='plan' || (x.date && x.date.slice(0,4)===overviewYear)));
   document.getElementById('overviewAdCampaignsSub').textContent = `${campaigns.length} ${pluralUA(campaigns.length,'кампанія','кампанії','кампаній')}`;
 
   const groups = new Map();
@@ -4985,7 +4985,8 @@ let expandedMonths = new Set(); // presence = expanded; empty means everything s
 // з фільтром чи пошуком навпаки: знайдене одразу розгорнуте, запам'ятовуються згорнуті; новий фільтр — знову все відкрите
 let collapsedFilteredMonths = new Set(), collapsedFilterKey = '';
 function populateBroadcastFilters(){
-  const years = Array.from(new Set(DB.broadcasts.map(x=>x.date?x.date.slice(0,4):null).filter(Boolean))).sort().reverse();
+  // поточний рік є завжди — щоб на початку року було що вибрати для запланованого
+  const years = Array.from(new Set([...DB.broadcasts.map(x=>x.date?x.date.slice(0,4):null).filter(Boolean), todayISO().slice(0,4)])).sort().reverse();
   const ys = document.getElementById('filterYear');
   ys.innerHTML = `<option value="all">Усі роки</option>` + years.map(y=>`<option value="${y}">${y}</option>`).join('');
   const ms = document.getElementById('filterMonth');
@@ -5075,7 +5076,8 @@ function renderBroadcasts(){
   let rows = DB.broadcasts.slice();
   if(f.status!=='all') rows = rows.filter(x=>x.status===f.status);
   if(f.type!=='all') rows = rows.filter(x=>x.type===f.type);
-  if(f.year!=='all') rows = rows.filter(x=>x.date && x.date.slice(0,4)===f.year);
+  // заплановане не прив'язане до року: поки не вийшло, воно видно в будь-якому
+  if(f.year!=='all') rows = rows.filter(x=>x.status==='plan' || (x.date && x.date.slice(0,4)===f.year));
   if(f.month!=='all') rows = rows.filter(x=>x.date && parseInt(x.date.slice(5,7),10)===parseInt(f.month,10));
   if(f.q){
     // comma-separated terms are OR'd together — "Чорний стриж, Пунда, Савчук" finds every
