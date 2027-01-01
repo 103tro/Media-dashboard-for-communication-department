@@ -3604,7 +3604,8 @@ async function generateReport(type, key){
 
   /* ---------- Slide: Інфоприводи — records that got media pickup, dated within the period ---------- */
   {
-    const newsworthyInPeriod = newsworthyItems().filter(x=>x.ev.date && x.ev.date>=bounds.start && x.ev.date<=bounds.end);
+    const inBounds = date => date>=bounds.start && date<=bounds.end;
+    const newsworthyInPeriod = newsworthyInPeriodOf(inBounds);
     if(newsworthyInPeriod.length){
       const sorted = newsworthyInPeriod.slice().sort((a,b)=>b.linked.length-a.linked.length);
       const headOpts = {bold:true, color:C.white, fill:{color:C.dark}, fontFace:F, fontSize:11, valign:'middle'};
@@ -3617,11 +3618,12 @@ async function generateReport(type, key){
       const cellOpts = {color:C.text, fontFace:F, fontSize:11, valign:'middle', border:{type:'solid', color:C.border, pt:0.5}};
       const body = sorted.map(x=>{
         const name = x.ev.topic || x.ev.channel || 'Без назви';
+        const here = materialsInPeriod(x.linked, inBounds);
         return [
           {text:name, options:{...cellOpts, align:'left'}},
           {text:newsworthyTypeName(x.ev.type), options:{...cellOpts, align:'center', color:C.muted}},
           {text:fmtDate(x.ev.date), options:{...cellOpts, align:'center', color:C.muted}},
-          {text:String(x.linked.length), options:{...cellOpts, align:'center', bold:true}},
+          {text:here < x.linked.length ? `${x.linked.length} (у періоді ${here})` : String(x.linked.length), options:{...cellOpts, align:'center', bold:true}},
         ];
       });
       const count = newsworthyInPeriod.length;
@@ -4510,7 +4512,7 @@ function renderOverview(){
   const scopeCount = typeKey => doneScope.filter(x=>x.type===typeKey).length;
   const efirScope = scopeCount('ефір'), interviewScope = scopeCount("інтерв'ю"), articleScope = scopeCount('стаття');
   const podiiScope = scopeCount('подія'), adScope = scopeCount('реклама');
-  const newsworthyScope = newsworthyItems().filter(x=>inYear(x.ev));
+  const newsworthyScope = newsworthyInPeriodOf(inOverviewYear);
 
   // lists below the monthly chart follow the type chips; their subtitle says which types are counted
   // (e.g. "Інтерв'ю, 2026 рік, ..."), and stays as before while every type is on
@@ -4678,6 +4680,15 @@ function newsworthyItems(){
   });
   return items;
 }
+/* Інфопривід належить періоду, якщо в ньому сама подія (першоджерело) або вийшов хоч один матеріал про неї —
+   так перехідний з року в рік видно в обох роках. inPeriod(дата) → чи входить дата в період. */
+function newsworthyInPeriodOf(inPeriod){
+  return newsworthyItems().filter(({ev, linked})=>
+    (ev.date && inPeriod(ev.date)) || linked.some(x=>x.status==='done' && x.date && inPeriod(x.date)));
+}
+// скільки матеріалів припадає на період (усі, крім тих, чия дата поза ним)
+const materialsInPeriod = (linked, inPeriod) => linked.filter(x=>!x.date || inPeriod(x.date)).length;
+const inOverviewYear = date => overviewYear==='all' || date.slice(0,4)===overviewYear;
 const newsworthyTypeName = type => (RECORD_TYPES.find(t=>t.key===type)||{forms:[type]}).forms[0];
 // «2 події, 1 стаття» — склад списку інфоприводів по типах
 function newsworthyBreakdown(items){
@@ -4688,20 +4699,27 @@ function newsworthyBreakdown(items){
   }).filter(Boolean).join(', ');
 }
 function renderOverviewNewsworthy(){
-  const events = newsworthyItems().filter(x=>overviewYear==='all' || (x.ev.date && x.ev.date.slice(0,4)===overviewYear));
+  const events = newsworthyInPeriodOf(inOverviewYear);
   document.getElementById('overviewNewsworthySub').textContent =
     `${events.length} ${pluralUA(events.length,'інфопривід','інфоприводи','інфоприводів')}${events.length ? `: ${newsworthyBreakdown(events)}` : ''}`;
 
   const groups = new Map();
+  // місяць у списку — самої події; якщо вона з іншого року, то першого матеріалу обраного року
+  const listDate = ({ev, linked})=>{
+    if(ev.date && inOverviewYear(ev.date)) return ev.date;
+    const here = linked.filter(x=>x.status==='done' && x.date && inOverviewYear(x.date)).map(x=>x.date).sort();
+    return here[0] || ev.date;
+  };
   events.forEach(x=>{
-    const key = x.ev.date ? x.ev.date.slice(0,7) : '__nodate__';
+    const date = listDate(x);
+    const key = date ? date.slice(0,7) : '__nodate__';
     if(!groups.has(key)){
       const label = key==='__nodate__' ? 'Без дати' : (()=>{ const [y,m]=key.split('-'); return `${MONTHS_UA_FULL[parseInt(m,10)-1]} ${y}`; })();
       groups.set(key, {key, label, items:[]});
     }
     groups.get(key).items.push(x);
   });
-  groups.forEach(g=>g.items.sort((a,b)=>(b.ev.date||'').localeCompare(a.ev.date||'')));
+  groups.forEach(g=>g.items.sort((a,b)=>(listDate(b)||'').localeCompare(listDate(a)||'')));
   const groupArr = Array.from(groups.values()).sort((a,b)=>b.key.localeCompare(a.key));
 
   const container = document.getElementById('overviewNewsworthyGroups');
@@ -4964,6 +4982,8 @@ function exportRowsAsCsv(rows, filenamePrefix){
   showToast('Список завантажено (CSV — відкривається в Excel)');
 }
 let expandedMonths = new Set(); // presence = expanded; empty means everything starts collapsed
+// з фільтром чи пошуком навпаки: знайдене одразу розгорнуте, запам'ятовуються згорнуті; новий фільтр — знову все відкрите
+let collapsedFilteredMonths = new Set(), collapsedFilterKey = '';
 function populateBroadcastFilters(){
   const years = Array.from(new Set(DB.broadcasts.map(x=>x.date?x.date.slice(0,4):null).filter(Boolean))).sort().reverse();
   const ys = document.getElementById('filterYear');
@@ -5100,9 +5120,11 @@ function renderBroadcasts(){
   groupArr = [planGroup, noDateGroup, ...dateGroups].filter(Boolean);
 
   const isSearching = !!(f.q || f.year!=='all' || f.month!=='all' || f.status!=='all' || f.type!=='all');
+  const filterKey = JSON.stringify([f.q, f.year, f.month, f.status, f.type]);
+  if(filterKey!==collapsedFilterKey){ collapsedFilterKey = filterKey; collapsedFilteredMonths.clear(); }
   const container = document.getElementById('broadcastGroups');
   container.innerHTML = groupArr.map(g=>{
-    const collapsed = !isSearching && !expandedMonths.has(g.key);
+    const collapsed = isSearching ? collapsedFilteredMonths.has(g.key) : !expandedMonths.has(g.key);
     return `<div class="media-group">
       <div class="media-head ${collapsed?'collapsed':''}" data-month="${attr(g.key)}">
         <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>
@@ -5125,7 +5147,8 @@ function renderBroadcasts(){
   container.querySelectorAll('.media-head').forEach(el=>{
     el.addEventListener('click', ()=>{
       const k = el.dataset.month;
-      if(expandedMonths.has(k)) expandedMonths.delete(k); else expandedMonths.add(k);
+      const set = isSearching ? collapsedFilteredMonths : expandedMonths;
+      if(set.has(k)) set.delete(k); else set.add(k);
       renderBroadcasts();
     });
   });
@@ -6324,14 +6347,18 @@ function eventDailyChartSvg(ev, linked){
 }
 function newsworthyRowHtml(ev, linked){
   const expanded = expandedNewsworthyEvents.has(ev.id);
+  // позначки для перехідного інфоприводу: з якого року подія і скільки матеріалів саме обраного року
+  const otherYear = ev.date && !inOverviewYear(ev.date) ? ` · ${ev.date.slice(0,4)} р.` : '';
+  const here = materialsInPeriod(linked, inOverviewYear);
+  const hereNote = here < linked.length ? `, з них ${here} у ${overviewYear}` : '';
   return `<div class="contact-row" style="flex-direction:column; align-items:stretch; padding:11px 16px 11px 16px; cursor:pointer;" data-toggle-event="${attr(ev.id)}">
     <div style="display:flex; align-items:center; gap:10px;">
       <input type="checkbox" class="newsworthy-select" data-select-id="${attr(ev.id)}" ${selectedNewsworthyIds.has(ev.id)?'checked':''}>
       <svg class="chevron" style="width:16px; height:16px; flex:none; transform:rotate(${expanded?'0':'-90'}deg); transition:transform .15s;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>
       <div style="flex:1; font-weight:400;">${esc(ev.topic || ev.channel || 'Без назви')}${ev.topic && ev.channel ? ` <span style="font-weight:400; color:var(--ink-faint);">(${esc(ev.channel)})</span>` : ''}</div>
-      <div class="newsworthy-type" style="color:var(--ink-faint); font-size:12.5px;">${esc(newsworthyTypeName(ev.type))}</div>
+      <div class="newsworthy-type" style="color:var(--ink-faint); font-size:12.5px;">${esc(newsworthyTypeName(ev.type))}${esc(otherYear)}</div>
       <div style="color:var(--ink-faint); font-size:12.5px;">${fmtDate(ev.date)}</div>
-      <span class="media-badge">${linked.length} ${pluralUA(linked.length, 'матеріал','матеріали','матеріалів')}</span>
+      <span class="media-badge">${linked.length} ${pluralUA(linked.length, 'матеріал','матеріали','матеріалів')}${esc(hereNote)}</span>
     </div>
     ${expanded ? `<div style="margin:10px 0 0 26px; display:flex; flex-direction:column; gap:10px;">
       ${eventDailyChartSvg(ev, linked)}
@@ -8315,9 +8342,14 @@ function wireBroadcastsToolbarEvents(){
     });
   });
   document.getElementById('expandAllBroadcastsBtn').addEventListener('click', ()=>{
+    collapsedFilteredMonths.clear();
     DB.broadcasts.forEach(x=>expandedMonths.add(x.status==='plan' ? '__plan__' : (x.date ? x.date.slice(0,7) : '__nodate__'))); renderBroadcasts();
   });
-  document.getElementById('collapseAllBroadcastsBtn').addEventListener('click', ()=>{ expandedMonths.clear(); renderBroadcasts(); });
+  document.getElementById('collapseAllBroadcastsBtn').addEventListener('click', ()=>{
+    expandedMonths.clear();
+    document.querySelectorAll('#broadcastGroups .media-head').forEach(el=>collapsedFilteredMonths.add(el.dataset.month));
+    renderBroadcasts();
+  });
   document.getElementById('addBroadcastBtn').addEventListener('click', ()=>openBroadcastModal(null));
   document.getElementById('manageGuestsBtn').addEventListener('click', openGuestManageModal);
   document.getElementById('manageChannelsBtn').addEventListener('click', openChannelRenameModal);
