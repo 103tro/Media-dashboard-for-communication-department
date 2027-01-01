@@ -699,14 +699,14 @@ const reportParts = async (p, year='2025') => {
     });
     await test('огляд: картки рахують ефіри, інтерв\'ю й статті окремо', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       eq([await cardValue(p,'Ефірів'), await cardValue(p,'Інтерв\'ю'), await cardValue(p,'Статей'), await cardValue(p,'Подій')], ['2','1','3','1']);
       eq(p.errors, [], 'помилки на сторінці');
       await p.close();
     });
     await test('огляд: місячний і річний графіки мають серії інтерв\'ю та статей з правильними числами', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       const ds = await p.evaluate(() => ({
         m: monthlyChart.data.datasets.map(d => [d.label, d.data]),
         y: yearlyChart.data.datasets.map(d => [d.label, d.data]),
@@ -720,7 +720,7 @@ const reportParts = async (p, year='2025') => {
     await test('огляд: коли інтерв\'ю й статей немає — графіки та підпис як раніше', async () => {
       const db = JSON.stringify({contacts:[], broadcasts:[mk('e1','ефір'), mk('p1','подія')]});
       const p = await openPage(ctx, url, db);
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       eq(await p.evaluate(() => monthlyChart.data.datasets.map(d => d.label)), ['Ефіри','Події']);
       eq(await p.evaluate(() => document.getElementById('chartMonthlySub').textContent.startsWith('Ефіри та події')), true);
       eq([await cardValue(p,'Інтерв\'ю'), await cardValue(p,'Статей')], ['0','0'], 'картки показують 0');
@@ -785,20 +785,20 @@ const reportParts = async (p, year='2025') => {
     const chartLabels = p => p.evaluate(() => ({m: monthlyChart.data.datasets.map(d => d.label), y: yearlyChart.data.datasets.map(d => d.label)}));
     await test('є кнопка для кожного типу, що має дані, і «Усі типи»; усе ввімкнено', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       eq(await chipState(p), [['ефір','true'], ['інтерв\'ю','true'], ['стаття','true'], ['подія','true'], ['__all','true']]);
       eq(p.errors, [], 'помилки на сторінці');
       await p.close();
     });
     await test('тип без жодного запису (і не «завжди») кнопки не має', async () => {
       const p = await openPage(ctx, url, JSON.stringify({contacts:[], broadcasts:[mk('e1','ефір'), mk('p1','подія')]}));
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       eq((await chipState(p)).map(x => x[0]), ['ефір','подія','__all']);
       await p.close();
     });
     await test('вимкнення «Статей» прибирає їх з обох діаграм і звужує шкалу', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       const maxBefore = await p.evaluate(() => monthlyChart.options.scales.y.max);
       await clickChip(p, 'стаття');
       eq(await chartLabels(p), {m:['Ефіри','Інтерв\'ю','Події'], y:['Ефіри','Інтерв\'ю','Події']});
@@ -810,7 +810,7 @@ const reportParts = async (p, year='2025') => {
     });
     await test('останній увімкнений тип вимкнути не можна; «Усі типи» вмикає все назад', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       for(const t of ['ефір','інтерв\'ю','стаття']) await clickChip(p, t);
       eq(await chartLabels(p), {m:['Події'], y:['Події']});
       await clickChip(p, 'подія');
@@ -821,7 +821,7 @@ const reportParts = async (p, year='2025') => {
     });
     await test('вибір типів не скидається при зміні року', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       await clickChip(p, 'стаття');
       await p.selectOption('#overviewYearSelect', 'all');
       eq((await chartLabels(p)).m, ['Ефіри','Інтерв\'ю','Події']);
@@ -830,14 +830,14 @@ const reportParts = async (p, year='2025') => {
     });
     await test('вимкнений тип не заважає лічильникам-карткам', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       await clickChip(p, 'стаття');
       eq(await cardValue(p, 'Статей'), '3', 'картки не залежать від кнопок типів');
       await p.close();
     });
     await test('наведення на стовпчик не показує спливної підказки (числа вже підписані на діаграмі)', async () => {
       const p = await openPage(ctx, url, typesDb());
-      await p.evaluate(() => setTab('overview'));
+      await p.evaluate(() => { overviewYear='2026'; setTab('overview'); });
       await p.evaluate(() => document.getElementById('chartMonthly').scrollIntoView({block:'center'}));
       await p.waitForTimeout(1200); // діаграма анімується при появі: позицію стовпчика міряємо, коли вона вляглась
       const pt = await p.evaluate(() => {
@@ -863,7 +863,7 @@ const reportParts = async (p, year='2025') => {
       ]});
     const rankRows = (p, id) => p.evaluate(i => Array.from(document.querySelectorAll('#' + i + ' .rank-row')).map(r => [r.querySelector('.rank-name').textContent.trim(), +r.querySelector('.rank-val').textContent]), id);
     const rankSorted = async (p, id) => (await rankRows(p, id)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'uk'));
-    const openRank = async () => { const p = await openPage(ctx, url, rankDb()); await p.evaluate(() => setTab('overview')); await p.selectOption('#overviewYearSelect', 'all'); return p; };
+    const openRank = async () => { const p = await openPage(ctx, url, rankDb()); await p.evaluate(() => { overviewYear='2026'; setTab('overview'); }); await p.selectOption('#overviewYearSelect', 'all'); return p; };
     await test('списки спікерів, підрозділів і каналів: з усіма типами рахують усе', async () => {
       const p = await openRank();
       eq(await rankSorted(p, 'topGuests'), [['Спікер Інтерв',2], ['Спікер Ефір',1]]);
@@ -1348,6 +1348,91 @@ const reportParts = async (p, year='2025') => {
       ['8 статей', '6|статей з інфоприводів', '2|окремі статті', "3 про події · 1 після інтерв'ю · 2 з резонансних статей", 'з усіх 8 на агрегаторах: 2']
         .forEach(t => assert(s.includes(t), 'немає «' + t + '»: ' + s));
       eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await ctx.close();
+    // =====================================================================
+    group('21. Ефіри та події: «Згорнути все» / «Розгорнути все» працюють і з фільтром');
+    ctx = await newContext(browser);
+    const collapseDb = () => JSON.stringify({contacts:[], lastBackupAt:new Date().toISOString(), broadcasts:
+      [['a','2026-03-10'],['b','2026-05-10'],['c','2025-05-10']].map(([id,date]) => ({id, date, status:'done', type:'ефір', channel:'Канал '+id, topic:'Тема '+id}))});
+    const openMonths = p => p.evaluate(() => Array.from(document.querySelectorAll('#broadcastGroups .media-body:not(.hidden)')).map(el => el.previousElementSibling.dataset.month));
+    const openList = async () => {
+      const p = await openPage(ctx, url, collapseDb());
+      await p.evaluate(() => setTab('broadcasts'));
+      await p.selectOption('#filterYear', '2026');
+      return p;
+    };
+    await test('обраний рік: згорнути все, розгорнути все, окремий місяць', async () => {
+      const p = await openList();
+      eq(await openMonths(p), ['2026-05','2026-03'], 'вибір року показує записи розгорнутими');
+      await p.click('#collapseAllBroadcastsBtn');
+      eq(await openMonths(p), []);
+      await p.click('#broadcastGroups .media-head[data-month="2026-03"] .media-name');
+      eq(await openMonths(p), ['2026-03']);
+      await p.click('#expandAllBroadcastsBtn');
+      eq(await openMonths(p), ['2026-05','2026-03']);
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('новий фільтр знову показує знайдене розгорнутим', async () => {
+      const p = await openList();
+      await p.click('#collapseAllBroadcastsBtn');
+      await p.selectOption('#filterYear', '2025');
+      eq(await openMonths(p), ['2025-05']);
+      await p.close();
+    });
+    await ctx.close();
+    // =====================================================================
+    group('22. Інфоприводи на стику років');
+    ctx = await newContext(browser);
+    const crossDb = () => {
+      const r = (id, type, date, extra) => ({id, date, status:'done', type, channel:'Канал '+id, topic:'Тема '+id, ...(extra||{})});
+      return JSON.stringify({contacts:[], lastBackupAt:new Date().toISOString(), broadcasts:[
+        r('hero','подія','2025-06-10'), r('h1','стаття','2025-06-11',{eventId:'hero'}),
+        r('h2','стаття','2026-02-03',{eventId:'hero'}), r('h3','стаття','2026-04-03',{eventId:'hero'}),
+        r('expo','подія','2027-01-15'), r('x1','стаття','2026-12-20',{eventId:'expo'}),
+        r('same','подія','2026-08-01'), r('s1','стаття','2026-08-02',{eventId:'same'}),
+        r('later','подія','2025-03-01'), r('l1','стаття','2026-03-01',{eventId:'later', status:'plan'}),
+      ]});
+    };
+    const openCross = async year => {
+      const p = await openPage(ctx, url, crossDb());
+      await p.evaluate(y => { overviewYear=y; setTab('overview'); collapsedPanels.delete('overviewNewsworthyBody'); applyCollapseVisuals(); renderOverview();
+        document.querySelectorAll('#overviewNewsworthyGroups .media-head').forEach(h => expandedNewsworthyMonths.add(h.dataset.month)); renderOverview(); }, year);
+      return p;
+    };
+    const crossRows = p => p.evaluate(() => Array.from(document.querySelectorAll('#overviewNewsworthyGroups [data-toggle-event]')).map(el =>
+      [el.closest('.media-group').querySelector('.media-head').dataset.month, el.dataset.toggleEvent,
+       el.querySelector('.newsworthy-type').textContent.replace(/\s+/g,' ').trim(), el.querySelector('.media-badge').textContent.replace(/\s+/g,' ').trim()]));
+    await test('2026: є і торішній інфопривід, і майбутній, з позначками; місяць — з 2026 року', async () => {
+      const p = await openCross('2026');
+      eq(await crossRows(p), [
+        ['2026-12','expo','подія · 2027 р.','1 матеріал'],
+        ['2026-08','same','подія','1 матеріал'],
+        ['2026-02','hero','подія · 2025 р.','3 матеріали, з них 2 у 2026'],
+      ]);
+      eq(await cardValue(p, 'Інфоприводів'), '3');
+      eq(p.errors, [], 'помилки на сторінці');
+      await p.close();
+    });
+    await test('рік самої події: видно, скільки матеріалів саме цього року', async () => {
+      const p = await openCross('2025');
+      eq((await crossRows(p)).find(x => x[1]==='hero'), ['2025-06','hero','подія','3 матеріали, з них 1 у 2025']);
+      await p.close();
+    });
+    await test('«Усі роки»: кожен інфопривід один раз і без позначок', async () => {
+      const p = await openCross('all');
+      eq(await cardValue(p, 'Інфоприводів'), '4');
+      eq((await crossRows(p)).find(x => x[1]==='hero'), ['2025-06','hero','подія','3 матеріали']);
+      await p.close();
+    });
+    await test('звіт за 2026 містить торішній інфопривід і скільки матеріалів у періоді', async () => {
+      const p = await openPage(ctx, url, crossDb());
+      const slides = (await reportParts(p, '2026')).slides.map(x => (x.match(/<a:t>[^<]*<\/a:t>/g) || []).map(t => t.slice(5,-6)).join('|').replace(/\u00a0/g, ' '));
+      const table = slides.filter(x => x.includes('Інфоприводи') && x.includes('Назва')).join('|');
+      ['Тема hero', '3 (у періоді 2)', 'Тема expo', 'Тема same'].forEach(t => assert(table.includes(t), 'немає «' + t + '»: ' + table));
+      assert(!table.includes('Тема later'), 'запланований матеріал не переносить інфопривід у рік: ' + table);
       await p.close();
     });
     await ctx.close();
